@@ -1,0 +1,2999 @@
+'use strict';
+
+/*
+ * Unifia frontend
+ * Vanilla JS, no build step, no external assets.
+ *
+ * Sections:
+ *   1. Constants and small utilities
+ *   2. API helper
+ *   3. Store and DOM cache
+ *   4. Boot and data loading
+ *   5. Drawer and session list
+ *   6. Header, empty states and active session
+ *   7. Composer
+ *   8. New session sheet
+ *   9. Message rendering
+ *  10. Markdown, inline formatting and code highlighting
+ *  11. Server-sent events
+ *  12. Event wiring
+ */
+
+(() => {
+  // =========================================================================
+  // 1. Constants and small utilities
+  // =========================================================================
+
+  const HARNESSES = ['opencode', 'dsh'];
+  const HARNESS_LABEL = { opencode: 'OpenCode', dsh: 'dsh' };
+  const ROLES = new Set(['user', 'assistant', 'system', 'tool']);
+  const APP_TITLE = 'Unifia';
+  const UNTITLED = 'Untitled session';
+
+  const ui = {};
+  const local = { seq: 0 };
+
+  const store = {
+    status: null,
+    projects: [],
+    sessions: [],
+    sessionsLoading: false,
+    sessionsError: null,
+    sessionsToken: 0,
+    filters: { harness: 'all', q: '' },
+    active: null,
+    messages: [],
+    messageLoading: false,
+    messageError: null,
+    detailToken: 0,
+    connection: 'connecting',
+    autoScroll: true,
+    sending: false,
+    aborting: false,
+    creatingNew: false,
+    permission: null,
+    goal: { goal: null, live: false, detail: null },
+    goalDialogMode: 'create',
+    subagents: [],
+    models: { current: null, default: null, models: [], live: false, detail: null },
+    dock: { goal: false, subagents: false },
+    target: { harness: 'opencode', project: '' },
+    // Open activity burst: consecutive reasoning / tool parts are merged into
+    // one collapsible block until visible text or a user message arrives.
+    burst: { reasoning: null, tool: null },
+    stream: {
+      source: null,
+      retryTimer: null,
+      resyncTimer: null,
+      attempt: 0,
+      everConnected: false,
+      needsResync: false,
+    },
+    dom: {
+      messages: new Map(),
+      parts: new Map(),
+      tools: new Map(),
+      sessions: new Map(),
+    },
+    partKey: 0,
+  };
+
+  function h(tag, props = null, ...children) {
+    const node = document.createElement(tag);
+    if (props) {
+      for (const [key, value] of Object.entries(props)) {
+        if (value === null || value === undefined || value === false) continue;
+        if (key === 'class') node.className = value;
+        else if (key === 'text') node.textContent = String(value);
+        else if (key === 'dataset') Object.assign(node.dataset, value);
+        else if (key === 'value' || key === 'checked' || key === 'disabled' || key === 'selected') node[key] = value;
+        else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2).toLowerCase(), value);
+        else if (value === true) node.setAttribute(key, '');
+        else node.setAttribute(key, String(value));
+      }
+    }
+    appendChildren(node, children);
+    return node;
+  }
+
+  function appendChildren(node, children) {
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      if (Array.isArray(child)) appendChildren(node, child);
+      else if (child instanceof Node) node.append(child);
+      else node.append(document.createTextNode(String(child)));
+    }
+  }
+
+  function basename(path) {
+    const clean = String(path || '').replace(/[\\/]+$/, '');
+    return clean.split(/[\\/]/).pop() || clean || 'Project';
+  }
+
+  function sessionKey(session) {
+    return `${session.harness || ''}:${session.id || ''}`;
+  }
+
+  function toolDomKey(messageId, callId) {
+    return JSON.stringify([messageId, callId]);
+  }
+
+  function formatRelative(timestamp) {
+    const ts = Number(timestamp);
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const diff = Math.max(0, Date.now() - ts);
+    if (diff < 60_000) return 'now';
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h`;
+    if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d`;
+    const date = new Date(ts);
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const now = new Date();
+    const year = date.getFullYear() === now.getFullYear() ? '' : `/${String(date.getFullYear()).slice(-2)}`;
+    return `${month}/${day}${year}`;
+  }
+
+  function formatFullDate(timestamp) {
+    const ts = Number(timestamp);
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    try {
+      return new Date(ts).toLocaleString();
+    } catch {
+      return '';
+    }
+  }
+
+  function pretty(value) {
+    if (typeof value === 'string') return value;
+    try {
+      return JSON.stringify(value, null, 2) ?? String(value ?? '');
+    } catch {
+      return String(value ?? '');
+    }
+  }
+
+  function truncate(value, max = 120) {
+    const text = String(value ?? '');
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  }
+
+  function toolSummary(part) {
+    const input = part && part.input;
+    if (input === null || input === undefined) return '';
+    if (typeof input !== 'object') return truncate(input);
+    const preferred = ['command', 'cmd', 'path', 'file_path', 'query', 'pattern', 'url', 'description', 'prompt', 'name'];
+    for (const key of preferred) {
+      const value = input[key];
+      if (typeof value === 'string' && value.trim()) return truncate(value, 160);
+      if (value !== null && value !== undefined && typeof value !== 'object') return truncate(`${key}: ${value}`, 160);
+    }
+    const first = Object.entries(input)[0];
+    if (!first) return '';
+    return truncate(`${first[0]}: ${typeof first[1] === 'string' ? first[1] : pretty(first[1])}`, 160);
+  }
+
+  function isFinePointer() {
+    try {
+      return window.matchMedia('(pointer: fine)').matches;
+    } catch {
+      return false;
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fall through to the offline-friendly copy path.
+    }
+    try {
+      const area = h('textarea', { class: 'sr-only', 'aria-hidden': 'true' });
+      const previousFocus = document.activeElement;
+      area.value = text;
+      document.body.append(area);
+      area.focus();
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus({ preventScroll: true });
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // 2. API helper
+  // =========================================================================
+
+  async function api(path, { method = 'GET', body, signal } = {}) {
+    const options = { method, signal, headers: { Accept: 'application/json' } };
+    if (body !== undefined) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    let response;
+    try {
+      response = await fetch(path, options);
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
+      throw new Error('Cannot reach Unifia. Check your connection.');
+    }
+    let data = null;
+    try {
+      const text = await response.text();
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      const message = data && typeof data.error === 'string' ? data.error : `Request failed (${response.status})`;
+      throw new Error(message);
+    }
+    return data;
+  }
+
+  // =========================================================================
+  // 3. DOM cache
+  // =========================================================================
+
+  function cacheDom() {
+    ui.app = document.getElementById('app');
+    ui.menuBtn = document.getElementById('menu-btn');
+    ui.appTitle = document.getElementById('app-title');
+    ui.harnessBadge = document.getElementById('harness-badge');
+    ui.connection = document.getElementById('connection');
+    ui.connectionLabel = document.getElementById('connection-label');
+    ui.chatScroll = document.getElementById('chat-scroll');
+    ui.messages = document.getElementById('messages');
+    ui.emptyState = document.getElementById('empty-state');
+    ui.emptyTitle = document.getElementById('empty-title');
+    ui.emptyText = document.getElementById('empty-text');
+    ui.emptyAction = document.getElementById('empty-action');
+    ui.jumpLatest = document.getElementById('jump-latest');
+    ui.targetBar = document.getElementById('target-bar');
+    ui.targetLabel = document.getElementById('target-label');
+    ui.composerHarness = document.getElementById('composer-harness');
+    ui.composerProject = document.getElementById('composer-project');
+    ui.targetNew = document.getElementById('target-new');
+    ui.composerForm = document.getElementById('composer-form');
+    ui.composerInput = document.getElementById('composer-input');
+    ui.sendBtn = document.getElementById('send-btn');
+    ui.stopBtn = document.getElementById('stop-btn');
+    ui.drawerBackdrop = document.getElementById('drawer-backdrop');
+    ui.drawer = document.getElementById('drawer');
+    ui.drawerClose = document.getElementById('drawer-close');
+    ui.newSessionBtn = document.getElementById('new-session-btn');
+    ui.searchInput = document.getElementById('session-search');
+    ui.refreshSessions = document.getElementById('refresh-sessions');
+    ui.harnessFilters = document.getElementById('harness-filters');
+    ui.sessionList = document.getElementById('session-list');
+    ui.newSessionDialog = document.getElementById('new-session-dialog');
+    ui.newSessionForm = document.getElementById('new-session-form');
+    ui.newHarness = document.getElementById('new-harness');
+    ui.newProject = document.getElementById('new-project');
+    ui.newTitle = document.getElementById('new-title');
+    ui.newSessionError = document.getElementById('new-session-error');
+    ui.newSessionClose = document.getElementById('new-session-close');
+    ui.newSessionCancel = document.getElementById('new-session-cancel');
+    ui.newSessionCreate = document.getElementById('new-session-create');
+    ui.permissionBanner = document.getElementById('permission-banner');
+    ui.permissionTitle = document.getElementById('permission-title');
+    ui.permissionDetail = document.getElementById('permission-detail');
+    ui.dock = document.getElementById('session-dock');
+    ui.goalToggle = document.getElementById('goal-toggle');
+    ui.goalDot = document.getElementById('goal-dot');
+    ui.goalPopover = document.getElementById('goal-popover');
+    ui.subagentsToggle = document.getElementById('subagents-toggle');
+    ui.subagentsLabel = document.getElementById('subagents-label');
+    ui.subagentsPopover = document.getElementById('subagents-popover');
+    ui.subagentsList = document.getElementById('subagents-list');
+    ui.subagentsClose = document.getElementById('subagents-close');
+    ui.modelToggle = document.getElementById('model-toggle');
+    ui.modelLabel = document.getElementById('model-label');
+    ui.modelDialog = document.getElementById('model-dialog');
+    ui.modelList = document.getElementById('model-list');
+    ui.modelSearch = document.getElementById('model-search');
+    ui.modelError = document.getElementById('model-error');
+    ui.modelClose = document.getElementById('model-close');
+    ui.goalPhase = document.getElementById('goal-phase');
+    ui.goalObjective = document.getElementById('goal-objective');
+    ui.goalRounds = document.getElementById('goal-rounds');
+    ui.goalActions = document.getElementById('goal-actions');
+    ui.goalAdd = document.getElementById('goal-add');
+    ui.goalDialog = document.getElementById('goal-dialog');
+    ui.goalForm = document.getElementById('goal-form');
+    ui.goalDialogTitle = document.getElementById('goal-dialog-title');
+    ui.goalObjectiveInput = document.getElementById('goal-objective-input');
+    ui.goalRoundsField = document.getElementById('goal-rounds-field');
+    ui.goalRoundsInput = document.getElementById('goal-rounds-input');
+    ui.goalError = document.getElementById('goal-error');
+    ui.goalSave = document.getElementById('goal-save');
+    ui.goalCancel = document.getElementById('goal-cancel');
+    ui.goalClose = document.getElementById('goal-close');
+    ui.toast = document.getElementById('toast');
+  }
+
+  // =========================================================================
+  // 4. Boot and data loading
+  // =========================================================================
+
+  function init() {
+    cacheDom();
+    bindEvents();
+    ensureTarget();
+    populateTargetSelects();
+    renderHeader();
+    renderComposer();
+    renderDock();
+    renderMessages();
+    renderDrawer();
+    setConnection('connecting');
+    connectEvents();
+    loadStatus();
+    loadProjects();
+    loadSessions();
+    setInterval(refreshRelativeTimes, 60_000);
+  }
+
+  function harnessAvailable(harness) {
+    if (!store.status || !store.status[harness]) return true;
+    return store.status[harness].available !== false;
+  }
+
+  function projectEntries() {
+    const map = new Map();
+    for (const project of store.projects) {
+      if (!project || typeof project.path !== 'string') continue;
+      map.set(project.path, project.name || basename(project.path));
+    }
+    const defaultProject = store.status && store.status.defaultProject;
+    if (typeof defaultProject === 'string' && defaultProject && !map.has(defaultProject)) {
+      map.set(defaultProject, basename(defaultProject));
+    }
+    if (store.active && typeof store.active.project === 'string' && store.active.project && !map.has(store.active.project)) {
+      map.set(store.active.project, basename(store.active.project));
+    }
+    return Array.from(map, ([path, name]) => ({ path, name }));
+  }
+
+  function projectName(path) {
+    if (!path) return 'Unknown project';
+    const entry = projectEntries().find((project) => project.path === path);
+    return entry ? entry.name : basename(path);
+  }
+
+  function ensureTarget() {
+    const available = HARNESSES.filter(harnessAvailable);
+    if (!available.includes(store.target.harness)) {
+      store.target.harness = available[0] || 'opencode';
+    }
+    const projects = projectEntries();
+    const paths = projects.map((project) => project.path);
+    if (!paths.includes(store.target.project)) {
+      const preferred = store.status && store.status.defaultProject;
+      store.target.project = preferred && paths.includes(preferred) ? preferred : paths[0] || '';
+    }
+  }
+
+  async function loadStatus() {
+    try {
+      store.status = await api('/api/status');
+      if (store.status && store.status.defaultProject && !store.target.project) {
+        store.target.project = store.status.defaultProject;
+      }
+    } catch {
+      store.status = null;
+    }
+    ensureTarget();
+    populateTargetSelects();
+    renderComposer();
+    if (ui.newSessionDialog.open) {
+      populateNewSessionSelects({
+        harness: ui.newHarness.value,
+        project: ui.newProject.value,
+        title: ui.newTitle.value,
+      });
+      updateNewSessionCreateState();
+    }
+  }
+
+  async function loadProjects() {
+    try {
+      const data = await api('/api/projects');
+      store.projects = Array.isArray(data && data.projects) ? data.projects.slice() : [];
+      store.projects.sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0));
+    } catch {
+      store.projects = [];
+    }
+    ensureTarget();
+    populateTargetSelects();
+    renderDrawer();
+    if (ui.newSessionDialog.open) {
+      populateNewSessionSelects({
+        harness: ui.newHarness.value,
+        project: ui.newProject.value,
+        title: ui.newTitle.value,
+      });
+      updateNewSessionCreateState();
+    }
+  }
+
+  async function loadSessions({ announce = false } = {}) {
+    const token = ++store.sessionsToken;
+    store.sessionsLoading = true;
+    store.sessionsError = null;
+    renderDrawer();
+    const params = new URLSearchParams({ limit: '200' });
+    if (store.filters.harness !== 'all') params.set('harness', store.filters.harness);
+    if (store.filters.q.trim()) params.set('q', store.filters.q.trim());
+    try {
+      const data = await api(`/api/sessions?${params.toString()}`);
+      if (token !== store.sessionsToken) return;
+      store.sessions = Array.isArray(data && data.sessions) ? data.sessions : [];
+    } catch (error) {
+      if (token !== store.sessionsToken) return;
+      store.sessionsError = error.message;
+      if (announce) showToast(error.message, 'error');
+    } finally {
+      if (token === store.sessionsToken) {
+        store.sessionsLoading = false;
+        renderDrawer();
+      }
+    }
+  }
+
+  function fillHarnessSelect(select, selected, { compact = false } = {}) {
+    const fragment = document.createDocumentFragment();
+    for (const harness of HARNESSES) {
+      const info = store.status && store.status[harness];
+      const available = harnessAvailable(harness);
+      const version = !compact && info && info.version ? ` · ${info.version}` : '';
+      const offline = available ? '' : ' (offline)';
+      fragment.append(
+        h(
+          'option',
+          { value: harness, disabled: !available && harness !== selected },
+          `${HARNESS_LABEL[harness]}${version}${offline}`
+        )
+      );
+    }
+    select.replaceChildren(fragment);
+    if (HARNESSES.includes(selected)) select.value = selected;
+  }
+
+  function fillProjectSelect(select, projects, selected) {
+    const fragment = document.createDocumentFragment();
+    if (!projects.length) {
+      fragment.append(h('option', { value: '' }, 'No projects'));
+    } else {
+      for (const project of projects) {
+        fragment.append(h('option', { value: project.path, title: project.path }, project.name));
+      }
+    }
+    select.replaceChildren(fragment);
+    if (selected && projects.some((project) => project.path === selected)) select.value = selected;
+    else if (projects.length) select.value = projects[0].path;
+    else select.value = '';
+  }
+
+  function populateTargetSelects() {
+    ensureTarget();
+    const harness = store.active ? store.active.harness : store.target.harness;
+    const project = store.active ? store.active.project : store.target.project;
+    fillHarnessSelect(ui.composerHarness, harness, { compact: true });
+    fillProjectSelect(ui.composerProject, projectEntries(), project);
+    ui.composerProject.title = store.active ? store.active.project || '' : store.target.project || '';
+  }
+
+  function populateNewSessionSelects(prefill = {}) {
+    const source = store.active || store.target;
+    let harness = prefill.harness || source.harness || 'opencode';
+    if (!HARNESSES.includes(harness)) harness = 'opencode';
+    if (!harnessAvailable(harness)) {
+      harness = HARNESSES.find(harnessAvailable) || harness;
+    }
+    const projects = projectEntries();
+    let project = prefill.project || source.project || '';
+    if (!projects.some((entry) => entry.path === project)) {
+      project = (store.status && store.status.defaultProject) || (projects[0] && projects[0].path) || '';
+    }
+    fillHarnessSelect(ui.newHarness, harness);
+    fillProjectSelect(ui.newProject, projects, project);
+    ui.newTitle.value = prefill.title || '';
+    ui.newSessionError.hidden = true;
+    ui.newSessionError.textContent = '';
+    updateNewSessionCreateState();
+  }
+
+  function refreshRelativeTimes() {
+    for (const session of store.sessions) {
+      const item = store.dom.sessions.get(sessionKey(session));
+      if (!item) continue;
+      const time = item.querySelector('[data-role="time"]');
+      if (time) {
+        time.textContent = formatRelative(session.updatedAt);
+        time.title = formatFullDate(session.updatedAt);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5. Drawer and session list
+  // =========================================================================
+
+  function openDrawer() {
+    if (document.body.classList.contains('drawer-open')) return;
+    document.body.classList.add('drawer-open');
+    ui.drawer.inert = false;
+    ui.drawer.setAttribute('aria-hidden', 'false');
+    ui.app.inert = true;
+    ui.menuBtn.setAttribute('aria-expanded', 'true');
+    renderDrawer();
+    window.setTimeout(() => ui.drawerClose.focus({ preventScroll: true }), 30);
+  }
+
+  function closeDrawer({ restoreFocus = true } = {}) {
+    if (!document.body.classList.contains('drawer-open')) return;
+    document.body.classList.remove('drawer-open');
+    ui.drawer.setAttribute('aria-hidden', 'true');
+    ui.drawer.inert = true;
+    ui.app.inert = false;
+    ui.menuBtn.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) ui.menuBtn.focus({ preventScroll: true });
+  }
+
+  function renderDrawer() {
+    renderFilterChips();
+    ui.refreshSessions.disabled = store.sessionsLoading;
+    ui.refreshSessions.classList.toggle('is-loading', store.sessionsLoading);
+    renderSessionList();
+  }
+
+  function renderFilterChips() {
+    for (const chip of ui.harnessFilters.querySelectorAll('.chip')) {
+      const active = chip.dataset.harness === store.filters.harness;
+      chip.classList.toggle('is-active', active);
+      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
+  function renderSessionList() {
+    const previousScroll = ui.sessionList.scrollTop;
+    store.dom.sessions.clear();
+    ui.sessionList.replaceChildren();
+
+    if (store.sessionsLoading && store.sessions.length === 0) {
+      const fragment = document.createDocumentFragment();
+      for (let index = 0; index < 5; index += 1) {
+        fragment.append(
+          h(
+            'div',
+            { class: 'session-skeleton', 'aria-hidden': 'true' },
+            h('div', { class: 'skeleton session-skeleton__line session-skeleton__line--title' }),
+            h('div', { class: 'skeleton session-skeleton__line session-skeleton__line--meta' })
+          )
+        );
+      }
+      ui.sessionList.append(fragment);
+      return;
+    }
+
+    if (store.sessionsError && store.sessions.length === 0) {
+      ui.sessionList.append(
+        h(
+          'div',
+          { class: 'drawer-empty' },
+          h('p', { class: 'drawer-empty__title' }, 'Could not load sessions'),
+          h('p', { class: 'drawer-empty__text' }, store.sessionsError),
+          h('button', { class: 'btn btn--ghost', type: 'button', dataset: { action: 'retry-sessions' } }, 'Try again')
+        )
+      );
+      return;
+    }
+
+    if (store.sessions.length === 0) {
+      const searching = Boolean(store.filters.q.trim()) || store.filters.harness !== 'all';
+      ui.sessionList.append(
+        h(
+          'div',
+          { class: 'drawer-empty' },
+          h('p', { class: 'drawer-empty__title' }, searching ? 'No matching sessions' : 'No sessions yet'),
+          h(
+            'p',
+            { class: 'drawer-empty__text' },
+            searching ? 'Try another search or filter.' : 'Start a conversation with OpenCode or dsh.'
+          ),
+          searching
+            ? null
+            : h(
+                'button',
+                { class: 'btn btn--ghost', type: 'button', dataset: { action: 'new-session' } },
+                'New session'
+              )
+        )
+      );
+      return;
+    }
+
+    const groups = new Map();
+    for (const session of store.sessions) {
+      const path = session.project || '';
+      if (!groups.has(path)) groups.set(path, { path, sessions: [], last: 0, running: 0 });
+      const group = groups.get(path);
+      group.sessions.push(session);
+      group.last = Math.max(group.last, Number(session.updatedAt) || 0);
+      if (session.running) group.running += 1;
+    }
+    for (const group of groups.values()) {
+      group.sessions.sort(
+        (a, b) =>
+          Number(Boolean(b.running)) - Number(Boolean(a.running)) ||
+          (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)
+      );
+    }
+    // Projects with a session currently working come first, then recency.
+    const ordered = Array.from(groups.values()).sort(
+      (a, b) => Number(Boolean(b.running)) - Number(Boolean(a.running)) || b.last - a.last
+    );
+
+    const fragment = document.createDocumentFragment();
+    for (const group of ordered) {
+      const groupEl = h('section', { class: 'session-group' });
+      const head = h(
+        'div',
+        { class: 'session-group__head' },
+        h('span', { class: 'session-group__name' }, projectName(group.path)),
+        h('span', { class: 'session-group__path', title: group.path }, group.path || 'No project')
+      );
+      const items = h('div');
+      for (const session of group.sessions) {
+        const item = createSessionItem(session);
+        items.append(item);
+        store.dom.sessions.set(sessionKey(session), item);
+      }
+      groupEl.append(head, items);
+      fragment.append(groupEl);
+    }
+    ui.sessionList.append(fragment);
+    ui.sessionList.scrollTop = previousScroll;
+  }
+
+  function createSessionItem(session) {
+    const active = store.active && sessionKey(store.active) === sessionKey(session);
+    const item = h('button', {
+      class: `session-item${active ? ' is-active' : ''}`,
+      type: 'button',
+      dataset: { harness: session.harness || '', sessionId: session.id || '' },
+    });
+    if (active) item.setAttribute('aria-current', 'true');
+
+    const title = h('span', { class: 'session-item__title' }, session.title || UNTITLED);
+    title.dataset.role = 'title';
+    const time = h('span', { class: 'session-item__time' }, formatRelative(session.updatedAt));
+    time.dataset.role = 'time';
+    time.title = formatFullDate(session.updatedAt);
+
+    const meta = h('span', { class: 'session-item__meta' });
+    const harnessClass = HARNESSES.includes(session.harness) ? session.harness : 'other';
+    meta.append(
+      h('span', { class: `badge badge--sm badge--${harnessClass}` }, HARNESS_LABEL[session.harness] || session.harness || 'session')
+    );
+    const running = h(
+      'span',
+      { class: 'session-item__running' },
+      h('span', { class: 'run-dot', 'aria-hidden': 'true' }),
+      'Running'
+    );
+    running.dataset.role = 'running';
+    running.hidden = !session.running;
+    meta.append(running);
+
+    item.append(h('span', { class: 'session-item__top' }, title, time), meta);
+    return item;
+  }
+
+  function patchSessionItem(session) {
+    if (!session) return;
+    const item = store.dom.sessions.get(sessionKey(session));
+    if (!item) return;
+    const active = store.active && sessionKey(store.active) === sessionKey(session);
+    item.classList.toggle('is-active', Boolean(active));
+    if (active) item.setAttribute('aria-current', 'true');
+    else item.removeAttribute('aria-current');
+    const title = item.querySelector('[data-role="title"]');
+    if (title) title.textContent = session.title || UNTITLED;
+    const time = item.querySelector('[data-role="time"]');
+    if (time) {
+      time.textContent = formatRelative(session.updatedAt);
+      time.title = formatFullDate(session.updatedAt);
+    }
+    const running = item.querySelector('[data-role="running"]');
+    if (running) running.hidden = !session.running;
+  }
+
+  function upsertSession(session, { prepend = false } = {}) {
+    if (!session || !session.id) return;
+    const index = store.sessions.findIndex((entry) => sessionKey(entry) === sessionKey(session));
+    if (index >= 0) Object.assign(store.sessions[index], session);
+    else if (prepend) store.sessions.unshift(session);
+    else store.sessions.push(session);
+    const stored = index >= 0 ? store.sessions[index] : prepend ? store.sessions[0] : store.sessions[store.sessions.length - 1];
+    patchSessionItem(stored);
+  }
+
+  function findStoreSession(harness, sessionId) {
+    return store.sessions.find((session) => session.harness === harness && String(session.id) === String(sessionId)) || null;
+  }
+
+  // =========================================================================
+  // 6. Header, empty states and active session
+  // =========================================================================
+
+  function renderHeader() {
+    const active = store.active;
+    const title = active ? active.title || UNTITLED : APP_TITLE;
+    ui.appTitle.textContent = title;
+    ui.appTitle.title = active ? title : '';
+    document.title = active ? `${title} · ${APP_TITLE}` : APP_TITLE;
+    if (active) {
+      ui.harnessBadge.hidden = false;
+      ui.harnessBadge.textContent = HARNESS_LABEL[active.harness] || active.harness || 'session';
+      const harnessClass = HARNESSES.includes(active.harness) ? active.harness : 'other';
+      ui.harnessBadge.className = `badge badge--${harnessClass}`;
+    } else {
+      ui.harnessBadge.hidden = true;
+      ui.harnessBadge.textContent = '';
+      ui.harnessBadge.className = 'badge';
+    }
+  }
+
+  function renderEmptyState() {
+    if (store.messageLoading) {
+      ui.emptyState.hidden = true;
+      return;
+    }
+    if (!store.active) {
+      setEmptyState({
+        title: APP_TITLE,
+        text: 'Your local hub for OpenCode and dsh sessions.',
+        actionLabel: 'New session',
+        action: () => openNewSessionDialog(),
+      });
+      return;
+    }
+    if (store.messageError) {
+      setEmptyState({
+        title: 'Could not open session',
+        text: store.messageError,
+        actionLabel: 'Try again',
+        action: () => retryActiveSession(),
+      });
+      return;
+    }
+    if (store.messages.length === 0) {
+      setEmptyState({
+        title: 'Say something to start',
+        text: `${projectName(store.active.project)} · ${HARNESS_LABEL[store.active.harness] || store.active.harness}`,
+        actionLabel: null,
+        action: null,
+      });
+      return;
+    }
+    ui.emptyState.hidden = true;
+  }
+
+  function setEmptyState({ title, text, actionLabel, action }) {
+    ui.emptyTitle.textContent = title;
+    ui.emptyText.textContent = text;
+    ui.emptyAction.hidden = !actionLabel;
+    ui.emptyAction.textContent = actionLabel || '';
+    ui.emptyAction.onclick = action || null;
+    ui.emptyState.hidden = false;
+  }
+
+  async function openSession(session, { focusComposer = false } = {}) {
+    if (!session) return;
+    closeDrawer();
+    store.active = { ...session };
+    store.messages = [];
+    store.messageError = null;
+    store.autoScroll = true;
+    store.permission = null;
+    renderPermissionBanner();
+    resetDock();
+    renderDock();
+    loadGoal();
+    loadSubagents();
+    loadModels();
+    renderHeader();
+    populateTargetSelects();
+    renderComposer();
+    await loadActiveDetail({ quiet: false });
+    if (focusComposer && store.active) {
+      if (isFinePointer()) ui.composerInput.focus({ preventScroll: true });
+    }
+  }
+
+  async function loadActiveDetail({ quiet = false } = {}) {
+    if (!store.active) return;
+    if (quiet && store.messageLoading) return;
+    const key = sessionKey(store.active);
+    const token = ++store.detailToken;
+    if (!quiet) {
+      store.messageLoading = true;
+      store.messageError = null;
+      store.messages = [];
+      renderMessages();
+    }
+    try {
+      const data = await api(
+        `/api/sessions/${encodeURIComponent(store.active.harness)}/${encodeURIComponent(store.active.id)}`
+      );
+      if (token !== store.detailToken) return;
+      if (!store.active || sessionKey(store.active) !== key) return;
+      if (data && data.session) store.active = { ...data.session };
+      store.messages = data && Array.isArray(data.messages) ? data.messages : [];
+      store.messageLoading = false;
+      store.messageError = null;
+      upsertSession(store.active);
+      renderHeader();
+      renderMessages({ forceBottom: !quiet && store.autoScroll });
+      renderComposer();
+    } catch (error) {
+      if (token !== store.detailToken) return;
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.messageLoading = false;
+      if (!quiet) {
+        store.messageError = error.message;
+        renderMessages();
+        showToast(error.message, 'error');
+      }
+    }
+  }
+
+  function retryActiveSession() {
+    if (!store.active) return;
+    store.autoScroll = true;
+    loadActiveDetail({ quiet: false });
+    renderComposer();
+  }
+
+  // =========================================================================
+  // 7. Composer
+  // =========================================================================
+
+  function isStreaming() {
+    return Boolean(store.active && store.active.running);
+  }
+
+  function autoGrow() {
+    const input = ui.composerInput;
+    input.style.height = 'auto';
+    const max = Math.max(84, Math.floor(window.innerHeight * 0.4));
+    const next = Math.min(input.scrollHeight, max);
+    input.style.height = `${next}px`;
+    input.style.overflowY = input.scrollHeight > max ? 'auto' : 'hidden';
+  }
+
+  function renderComposer() {
+    const active = store.active;
+    if (active) {
+      if (HARNESSES.includes(active.harness)) ui.composerHarness.value = active.harness;
+      if (active.project) {
+        if (!Array.from(ui.composerProject.options).some((option) => option.value === active.project)) {
+          ui.composerProject.append(h('option', { value: active.project, title: active.project }, basename(active.project)));
+        }
+        ui.composerProject.value = active.project;
+      }
+    } else {
+      ensureTarget();
+      if (HARNESSES.includes(store.target.harness)) ui.composerHarness.value = store.target.harness;
+      if (store.target.project) {
+        if (!Array.from(ui.composerProject.options).some((option) => option.value === store.target.project)) {
+          ui.composerProject.append(h('option', { value: store.target.project, title: store.target.project }, basename(store.target.project)));
+        }
+        ui.composerProject.value = store.target.project;
+      }
+    }
+
+    ui.composerHarness.disabled = Boolean(active);
+    ui.composerProject.disabled = Boolean(active);
+    ui.targetLabel.textContent = active ? 'Target' : 'New';
+    ui.composerProject.title = active ? active.project || '' : store.target.project || '';
+
+    const empty = !ui.composerInput.value.trim();
+    const streaming = isStreaming();
+    ui.sendBtn.disabled = empty || streaming || store.sending;
+    ui.sendBtn.setAttribute('aria-label', active ? 'Send message' : 'Create session and send message');
+    ui.stopBtn.hidden = !streaming;
+    ui.stopBtn.disabled = store.aborting || store.sending;
+    ui.stopBtn.setAttribute('aria-label', store.aborting ? 'Stopping response' : 'Stop response');
+
+    if (!active) ui.composerInput.placeholder = 'Start a new session…';
+    else if (streaming) ui.composerInput.placeholder = 'Compose your next message…';
+    else ui.composerInput.placeholder = `Message ${HARNESS_LABEL[active.harness] || ''}`.trim();
+
+    const busy = store.messageLoading || streaming || store.sending;
+    ui.composerInput.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  // =========================================================================
+  // 8b. Goals (dsh only): durable objective with rounds and activation
+  // =========================================================================
+
+  function goalsSupported() {
+    return Boolean(store.active && (store.active.harness === 'dsh' || store.active.harness === 'opencode'));
+  }
+
+  function goalEndpoint() {
+    return `/api/sessions/${encodeURIComponent(store.active.harness)}/${encodeURIComponent(store.active.id)}/goal`;
+  }
+
+  function sessionEndpoint(suffix) {
+    return `/api/sessions/${encodeURIComponent(store.active.harness)}/${encodeURIComponent(store.active.id)}/${suffix}`;
+  }
+
+  async function loadGoal() {
+    if (!goalsSupported()) {
+      store.goal = { goal: null, live: false, detail: null };
+      renderDock();
+      return;
+    }
+    const id = store.active.id;
+    const key = sessionKey(store.active);
+    if (store.active.harness === 'dsh' && String(id).startsWith('draft-')) {
+      store.goal = { goal: null, live: false, detail: 'Send a first message before setting a goal.' };
+      renderDock();
+      return;
+    }
+    try {
+      const data = await api(goalEndpoint());
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.goal = { goal: data?.goal || null, live: Boolean(data?.live), detail: data?.detail || null };
+    } catch (error) {
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.goal = { goal: null, live: false, detail: error.message };
+    }
+    renderDock();
+  }
+
+  // ---- Goal ----
+
+  function renderGoalContent() {
+    const goal = store.goal.goal;
+    if (!goal) return;
+    const live = store.goal.live;
+    const isDsh = store.active && store.active.harness === 'dsh';
+    const phase = goal.phase || 'active';
+    const armed = goal.activation === 'armed';
+    const phaseText = isDsh ? `${phase}${goal.activation ? ` · ${goal.activation}` : ''}` : phase;
+    ui.goalPhase.textContent = live ? phaseText : `${phase} · read-only`;
+    ui.goalPhase.dataset.phase = phase;
+    ui.goalPhase.title = store.goal.detail || '';
+    ui.goalObjective.textContent = goal.objective || '';
+    ui.goalObjective.title = goal.objective || '';
+    ui.goalRounds.textContent =
+      goal.maxGoalRounds !== undefined && goal.maxGoalRounds !== null
+        ? `${goal.roundsStarted || 0}/${goal.maxGoalRounds}`
+        : '';
+    for (const button of ui.goalActions.querySelectorAll('[data-goal-action]')) {
+      const action = button.dataset.goalAction;
+      let visible = live;
+      if (action === 'pause') visible = visible && (isDsh ? phase === 'active' && armed : phase === 'active');
+      else if (action === 'resume') {
+        visible = visible && (isDsh ? phase !== 'complete' && !(phase === 'active' && armed) : phase === 'paused');
+      } else if (action === 'complete') visible = visible && isDsh && phase !== 'complete';
+      else if (action === 'edit') visible = visible && isDsh;
+      button.hidden = !visible;
+    }
+  }
+
+  // ---- Subagents ----
+
+  async function loadSubagents() {
+    if (!store.active) {
+      store.subagents = [];
+      renderDock();
+      return;
+    }
+    const key = sessionKey(store.active);
+    try {
+      const data = await api(sessionEndpoint('subagents'));
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.subagents = Array.isArray(data?.subagents) ? data.subagents : [];
+    } catch {
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.subagents = [];
+    }
+    renderDock();
+  }
+
+  function renderSubagents() {
+    ui.subagentsList.replaceChildren();
+    for (const sub of store.subagents) {
+      const item = h(
+        'li',
+        { class: 'subagent' },
+        h('span', { class: `subagent__dot${sub.running ? ' is-running' : ''}`, 'aria-hidden': 'true' }),
+        h(
+          'span',
+          { class: 'subagent__body' },
+          h('span', { class: 'subagent__name' }, sub.agent || sub.harness),
+          h('span', { class: 'subagent__title' }, sub.title)
+        ),
+        h('span', { class: 'subagent__time' }, formatRelative(sub.running ? sub.created_at : sub.updated_at))
+      );
+      item.addEventListener('click', () => {
+        store.dock.subagents = false;
+        renderDock();
+        openSession({
+          id: sub.id,
+          harness: sub.harness,
+          title: sub.title,
+          project: store.active ? store.active.project : '',
+          updatedAt: sub.updated_at,
+          running: sub.running,
+        });
+      });
+      ui.subagentsList.append(item);
+    }
+  }
+
+  // ---- Models ----
+
+  async function loadModels() {
+    if (!store.active || String(store.active.id).startsWith('draft-')) {
+      store.models = { current: null, default: null, models: [], live: false, detail: null };
+      renderDock();
+      return;
+    }
+    const key = sessionKey(store.active);
+    try {
+      const data = await api(sessionEndpoint('models'));
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.models = {
+        current: data?.current || null,
+        default: data?.default || null,
+        models: Array.isArray(data?.models) ? data.models : [],
+        live: Boolean(data?.live),
+        detail: data?.detail || null,
+      };
+      const current = store.models.current;
+      if (current && !current.name) {
+        const match = store.models.models.find((m) => m.id === current.id && m.provider === current.provider);
+        if (match) current.name = match.name;
+      }
+    } catch (error) {
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.models = { current: null, default: null, models: [], live: false, detail: error.message };
+    }
+    renderDock();
+  }
+
+  function openModelDialog() {
+    if (!store.active) return;
+    ui.modelSearch.value = '';
+    ui.modelError.hidden = true;
+    renderModelList();
+    if (!ui.modelDialog.open) ui.modelDialog.showModal();
+    if (isFinePointer()) {
+      window.setTimeout(() => ui.modelSearch.focus({ preventScroll: true }), 40);
+    }
+  }
+
+  function renderModelList() {
+    const query = ui.modelSearch.value.trim().toLowerCase();
+    const current = store.models.current;
+    ui.modelList.replaceChildren();
+    if (!store.models.models.length) {
+      const note = store.models.detail || (store.models.live ? 'No models available.' : 'Models are read-only right now.');
+      ui.modelList.append(h('li', { class: 'model-empty' }, note));
+      return;
+    }
+    const groups = new Map();
+    for (const option of store.models.models) {
+      if (query) {
+        const haystack = `${option.name} ${option.id} ${option.provider} ${option.provider_name || ''}`.toLowerCase();
+        if (!haystack.includes(query)) continue;
+      }
+      const key = option.provider_name || option.provider;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(option);
+    }
+    if (groups.size === 0) {
+      ui.modelList.append(h('li', { class: 'model-empty' }, 'No matching models.'));
+      return;
+    }
+    for (const [group, options] of groups) {
+      ui.modelList.append(h('li', { class: 'model-group', role: 'presentation' }, group));
+      for (const option of options) {
+        const isCurrent = current && current.id === option.id && current.provider === option.provider;
+        const button = h(
+          'button',
+          { class: `model-item${isCurrent ? ' is-current' : ''}`, type: 'button' },
+          h(
+            'span',
+            { class: 'model-item__body' },
+            h('span', { class: 'model-item__name' }, option.name || option.id),
+            h('span', { class: 'model-item__meta' }, option.provider)
+          ),
+          isCurrent ? h('span', { class: 'model-item__check', 'aria-hidden': 'true' }, '✓') : null
+        );
+        button.addEventListener('click', () => chooseModel(option));
+        ui.modelList.append(h('li', {}, button));
+      }
+    }
+  }
+
+  async function chooseModel(option) {
+    if (!store.active) return;
+    const body = { id: option.id, provider: option.provider };
+    const effort = store.models.current?.effort;
+    if (effort && Array.isArray(option.efforts) && option.efforts.includes(effort)) body.effort = effort;
+    try {
+      await api(sessionEndpoint('model'), { method: 'POST', body });
+      store.models.current = {
+        id: option.id,
+        provider: option.provider,
+        name: option.name,
+        effort: body.effort,
+      };
+      if (ui.modelDialog.open) ui.modelDialog.close();
+      renderDock();
+      showToast(`Model: ${option.name || option.id}`, 'info');
+    } catch (error) {
+      ui.modelError.textContent = error.message;
+      ui.modelError.hidden = false;
+    }
+  }
+
+  // ---- Dock ----
+
+  function resetDock() {
+    store.goal = { goal: null, live: false, detail: null };
+    store.subagents = [];
+    store.models = { current: null, default: null, models: [], live: false, detail: null };
+    store.dock = { goal: false, subagents: false };
+  }
+
+  function toggleDock(name) {
+    const open = !store.dock[name];
+    store.dock = { goal: false, subagents: false };
+    store.dock[name] = open;
+    renderDock();
+  }
+
+  function closeDockPopovers() {
+    if (!store.dock.goal && !store.dock.subagents) return;
+    store.dock = { goal: false, subagents: false };
+    renderDock();
+  }
+
+  function renderDock() {
+    const active = Boolean(store.active);
+    ui.dock.hidden = !active;
+    ui.targetBar.hidden = active;
+    if (!active) return;
+    const goal = store.goal.goal;
+    const live = store.goal.live;
+    const runningSubagents = store.subagents.filter((s) => s.running).length;
+    ui.goalToggle.hidden = !goal;
+    ui.goalAdd.hidden = Boolean(goal) || !live;
+    ui.goalDot.hidden = !goal;
+    if (!goal) store.dock.goal = false;
+    ui.goalPopover.hidden = !store.dock.goal;
+    ui.goalToggle.setAttribute('aria-expanded', String(store.dock.goal));
+    ui.subagentsToggle.hidden = runningSubagents === 0;
+    ui.subagentsLabel.textContent = `${runningSubagents} subagent${runningSubagents === 1 ? '' : 's'}`;
+    ui.subagentsToggle.classList.toggle('dock-pill--running', runningSubagents > 0);
+    if (runningSubagents === 0) store.dock.subagents = false;
+    ui.subagentsPopover.hidden = !store.dock.subagents;
+    ui.subagentsToggle.setAttribute('aria-expanded', String(store.dock.subagents));
+    const current = store.models.current;
+    ui.modelToggle.hidden = !current;
+    ui.modelLabel.textContent = current ? current.name || current.id : 'Model';
+    renderGoalContent();
+    renderSubagents();
+  }
+
+  function openGoalDialog(mode) {
+    if (!goalsSupported() || !store.goal.live) return;
+    store.goalDialogMode = mode;
+    ui.goalDialogTitle.textContent = mode === 'edit' ? 'Edit goal' : 'New goal';
+    ui.goalObjectiveInput.value = mode === 'edit' ? store.goal.goal?.objective || '' : '';
+    ui.goalRoundsInput.value = '';
+    ui.goalRoundsField.hidden = mode === 'edit' || store.active.harness !== 'dsh';
+    setGoalError('');
+    if (!ui.goalDialog.open) ui.goalDialog.showModal();
+    if (isFinePointer()) {
+      window.setTimeout(() => ui.goalObjectiveInput.focus({ preventScroll: true }), 35);
+    }
+  }
+
+  function closeGoalDialog() {
+    if (ui.goalDialog.open) ui.goalDialog.close();
+  }
+
+  function setGoalError(message) {
+    ui.goalError.textContent = message || '';
+    ui.goalError.hidden = !message;
+  }
+
+  async function goalAction(action, payload = {}) {
+    if (!goalsSupported()) return;
+    try {
+      const data = await api(goalEndpoint(), {
+        method: 'POST',
+        body: { action, ...payload },
+      });
+      store.goal = { goal: data?.goal || null, live: Boolean(data?.live), detail: store.goal.detail };
+      if (!store.goal.goal) store.dock.goal = false;
+      renderDock();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  async function submitGoal(event) {
+    event.preventDefault();
+    const objective = ui.goalObjectiveInput.value.trim();
+    if (!objective) {
+      setGoalError('Write the objective first.');
+      return;
+    }
+    const payload = { objective };
+    if (store.goalDialogMode === 'create' && store.active.harness === 'dsh') {
+      const rounds = Number(ui.goalRoundsInput.value);
+      if (ui.goalRoundsInput.value.trim() && Number.isFinite(rounds) && rounds > 0) {
+        payload.maxGoalRounds = Math.floor(rounds);
+      }
+    }
+    ui.goalSave.disabled = true;
+    setGoalError('');
+    try {
+      const data = await api(goalEndpoint(), {
+        method: 'POST',
+        body: { action: store.goalDialogMode, ...payload },
+      });
+      store.goal = { goal: data?.goal || null, live: Boolean(data?.live), detail: store.goal.detail };
+      if (!store.goal.goal) store.dock.goal = false;
+      renderDock();
+      closeGoalDialog();
+      showToast(store.goalDialogMode === 'edit' ? 'Goal updated' : 'Goal created', 'info');
+    } catch (error) {
+      setGoalError(error.message);
+    } finally {
+      ui.goalSave.disabled = false;
+    }
+  }
+
+  async function sendMessage(event) {
+    if (event) event.preventDefault();
+    if (store.sending) return;
+    const text = ui.composerInput.value.trim();
+    if (!text || isStreaming()) return;
+
+    const previousText = ui.composerInput.value;
+    store.sending = true;
+    renderComposer();
+
+    try {
+      if (!store.active) {
+        const harness = ui.composerHarness.value;
+        const project = ui.composerProject.value;
+        if (!harness || !project) {
+          showToast('Choose a harness and project first.', 'error');
+          openNewSessionDialog();
+          return;
+        }
+        if (!harnessAvailable(harness)) {
+          showToast(`${HARNESS_LABEL[harness] || harness} is not available right now.`, 'error');
+          return;
+        }
+        const created = await api('/api/sessions', { method: 'POST', body: { harness, project } });
+        if (!created || !created.session) throw new Error('The session could not be created.');
+        store.active = { ...created.session };
+        store.messages = [];
+        store.messageLoading = false;
+        store.messageError = null;
+        store.autoScroll = true;
+        upsertSession(created.session, { prepend: true });
+        renderHeader();
+        populateTargetSelects();
+        renderMessages({ forceBottom: true });
+        renderComposer();
+        loadGoal();
+      }
+
+      const active = store.active;
+      if (!active) return;
+      const activeKey = sessionKey(active);
+      const localMessage = {
+        id: `local-${++local.seq}`,
+        role: 'user',
+        createdAt: Date.now(),
+        parts: [{ type: 'text', text }],
+      };
+      store.messages.push(localMessage);
+      active.running = true;
+      appendMessage(localMessage, { scroll: false });
+      store.autoScroll = true;
+      scrollChatToBottom();
+      updateJumpPill();
+      ui.composerInput.value = '';
+      autoGrow();
+      renderComposer();
+
+      try {
+        await api(
+          `/api/sessions/${encodeURIComponent(active.harness)}/${encodeURIComponent(active.id)}/message`,
+          { method: 'POST', body: { text } }
+        );
+      } catch (error) {
+        if (store.active && sessionKey(store.active) === activeKey) {
+          removeMessage(localMessage.id);
+          store.active.running = false;
+          if (!ui.composerInput.value) {
+            ui.composerInput.value = previousText;
+            autoGrow();
+          }
+          renderComposer();
+        }
+        throw error;
+      }
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      store.sending = false;
+      renderComposer();
+    }
+  }
+
+  async function abortActive() {
+    if (!store.active || store.aborting) return;
+    const active = store.active;
+    const key = sessionKey(active);
+    store.aborting = true;
+    renderComposer();
+    try {
+      await api(`/api/sessions/${encodeURIComponent(active.harness)}/${encodeURIComponent(active.id)}/abort`, {
+        method: 'POST',
+      });
+      if (store.active && sessionKey(store.active) === key) {
+        store.active.running = false;
+        renderComposer();
+      }
+      showToast('Response stopped.');
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      store.aborting = false;
+      renderComposer();
+    }
+  }
+
+  // =========================================================================
+  // 8. New session sheet
+  // =========================================================================
+
+  function openNewSessionDialog(prefill = {}) {
+    if (ui.newSessionDialog.open) return;
+    closeDrawer();
+    populateNewSessionSelects(prefill);
+    store.creatingNew = false;
+    updateNewSessionCreateState();
+    ui.newSessionDialog.showModal();
+    if (isFinePointer()) {
+      window.setTimeout(() => ui.newTitle.focus({ preventScroll: true }), 35);
+    }
+  }
+
+  function closeNewSessionDialog() {
+    if (store.creatingNew) return;
+    if (ui.newSessionDialog.open) ui.newSessionDialog.close();
+  }
+
+  function setNewSessionError(message) {
+    ui.newSessionError.textContent = message || '';
+    ui.newSessionError.hidden = !message;
+  }
+
+  function updateNewSessionCreateState() {
+    const harness = ui.newHarness.value;
+    const project = ui.newProject.value;
+    const valid = Boolean(harness && project && harnessAvailable(harness));
+    ui.newSessionCreate.disabled = store.creatingNew || !valid;
+    ui.newSessionCreate.textContent = store.creatingNew ? 'Creating…' : 'Create session';
+    ui.newHarness.disabled = store.creatingNew;
+    ui.newProject.disabled = store.creatingNew || !projectEntries().length;
+    ui.newTitle.disabled = store.creatingNew;
+    ui.newSessionClose.disabled = store.creatingNew;
+    ui.newSessionCancel.disabled = store.creatingNew;
+  }
+
+  async function submitNewSession(event) {
+    event.preventDefault();
+    if (store.creatingNew) return;
+    const harness = ui.newHarness.value;
+    const project = ui.newProject.value;
+    const title = ui.newTitle.value.trim();
+    if (!harness || !project) {
+      setNewSessionError('Choose a harness and a project.');
+      return;
+    }
+    if (!harnessAvailable(harness)) {
+      setNewSessionError(`${HARNESS_LABEL[harness] || harness} is not available right now.`);
+      return;
+    }
+    setNewSessionError('');
+    store.creatingNew = true;
+    updateNewSessionCreateState();
+    try {
+      const body = { harness, project };
+      if (title) body.title = title;
+      const data = await api('/api/sessions', { method: 'POST', body });
+      if (!data || !data.session) throw new Error('The session could not be created.');
+      upsertSession(data.session, { prepend: true });
+      ui.newSessionDialog.close();
+      renderDrawer();
+      await openSession(data.session, { focusComposer: true });
+    } catch (error) {
+      setNewSessionError(error.message);
+    } finally {
+      store.creatingNew = false;
+      updateNewSessionCreateState();
+    }
+  }
+
+  // =========================================================================
+  // 9. Message rendering
+  // =========================================================================
+
+  function normalizeMessage(message) {
+    if (!message || typeof message !== 'object') return null;
+    if (!message.id) message.id = `msg-local-${++local.seq}`;
+    else message.id = String(message.id);
+    if (!ROLES.has(message.role)) message.role = 'assistant';
+    if (!Array.isArray(message.parts)) message.parts = [];
+    message.parts = message.parts.filter((part) => part && typeof part === 'object');
+    return message;
+  }
+
+  function renderMessages({ forceBottom = false } = {}) {
+    store.dom.messages.clear();
+    store.dom.parts.clear();
+    store.dom.tools.clear();
+    closeBurst();
+    ui.messages.replaceChildren();
+    ui.messages.setAttribute('aria-busy', store.messageLoading ? 'true' : 'false');
+
+    if (store.messageLoading) {
+      renderMessageSkeletons();
+    } else {
+      for (const message of store.messages) {
+        appendMessage(message, { animate: false });
+      }
+    }
+
+    if (forceBottom) store.autoScroll = true;
+    renderEmptyState();
+    if (store.autoScroll) scrollChatToBottom();
+    updateJumpPill();
+  }
+
+  function renderMessageSkeletons() {
+    for (let index = 0; index < 3; index += 1) {
+      const user = index === 1;
+      const block = h(
+        'div',
+        { class: `message-skeleton${user ? ' message-skeleton--user' : ''}`, 'aria-hidden': 'true' },
+        user
+          ? h('div', { class: 'skeleton message-skeleton__bubble' })
+          : [
+              h('div', { class: 'skeleton message-skeleton__line' }),
+              h('div', { class: 'skeleton message-skeleton__line message-skeleton__line--mid' }),
+              h('div', { class: 'skeleton message-skeleton__line message-skeleton__line--short' }),
+            ]
+      );
+      ui.messages.append(block);
+    }
+  }
+
+  function appendMessage(message, { scroll = false, animate = true } = {}) {
+    if (!normalizeMessage(message)) return null;
+    if (store.dom.messages.has(message.id)) return store.dom.messages.get(message.id);
+    if (message.role === 'user' || message.role === 'system') closeBurst();
+
+    const article = h('article', {
+      class: `message message--${message.role} message--empty${animate ? '' : ' message--static'}`,
+    });
+    article.dataset.messageId = message.id;
+    const body = h('div', { class: 'message__body' });
+    article.append(body);
+    ui.messages.append(article);
+
+    const record = { article, body, parts: new Map(), pending: null };
+    store.dom.messages.set(message.id, record);
+
+    if (message.role === 'assistant' && message.parts.length === 0) addPending(record);
+    for (const part of message.parts) appendPart(message, part);
+    renderEmptyState();
+    if (scroll) afterMessageChange();
+    return record;
+  }
+
+  function addPending(record) {
+    if (record.pending) return;
+    const pending = h(
+      'span',
+      { class: 'message__pending', 'aria-label': 'Waiting for response' },
+      h('span', { 'aria-hidden': 'true' }),
+      h('span', { 'aria-hidden': 'true' }),
+      h('span', { 'aria-hidden': 'true' })
+    );
+    record.pending = pending;
+    record.body.append(pending);
+    revealMessage(record);
+  }
+
+  function removePending(message) {
+    const record = store.dom.messages.get(message.id);
+    if (!record || !record.pending) return;
+    record.pending.remove();
+    record.pending = null;
+    if (record.body.childElementCount === 0) record.article.classList.add('message--empty');
+  }
+
+  /// Un-hide a message and keep it below any activity blocks already shown.
+  function revealMessage(record) {
+    record.article.classList.remove('message--empty');
+    if (ui.messages.lastElementChild !== record.article) ui.messages.append(record.article);
+  }
+
+  function closeBurst() {
+    store.burst.reasoning = null;
+    store.burst.tool = null;
+  }
+
+  function latestLine(text) {
+    const lines = String(text || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return lines.length ? lines[lines.length - 1] : '';
+  }
+
+  function ensureReasoningRun() {
+    if (store.burst.reasoning) return store.burst.reasoning;
+    const labelEl = h('span', { class: 'reasoning-run__label' }, 'Thinking');
+    const countEl = h('span', { class: 'reasoning-run__count', hidden: true });
+    const previewEl = h('span', { class: 'reasoning-run__preview' });
+    const summaryEl = h('summary', { class: 'reasoning-run__summary' }, labelEl, countEl, previewEl);
+    const body = h('div', { class: 'reasoning-run__body' });
+    const element = h('details', { class: 'reasoning-run' }, summaryEl, body);
+    ui.messages.append(element);
+    const run = { type: 'reasoning', element, body, countEl, previewEl, count: 0 };
+    store.burst.reasoning = run;
+    return run;
+  }
+
+  function ensureToolRun() {
+    if (store.burst.tool) return store.burst.tool;
+    const run = {
+      type: 'tool',
+      group: null,
+      tools: [],
+    };
+    store.burst.tool = run;
+    return run;
+  }
+
+  function renderStatusPill(pillEl, status) {
+    pillEl.className = `pill pill--${status}`;
+    pillEl.replaceChildren();
+    if (status === 'running') {
+      pillEl.append(h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Running');
+    } else if (status === 'error') {
+      pillEl.append(h('span', { 'aria-hidden': 'true' }, '!'), 'Error');
+    } else {
+      pillEl.append(h('span', { 'aria-hidden': 'true' }, '✓'), 'Done');
+    }
+  }
+
+  function toolStatus(record) {
+    return normalizeToolStatus(record.part ? record.part.status : 'completed');
+  }
+
+  function updateToolRun(run) {
+    if (!run || !run.group) return;
+    const count = run.tools.length;
+    const last = run.tools[count - 1];
+    const part = last.part || {};
+    const statuses = run.tools.map(toolStatus);
+    const running = statuses.includes('running');
+    const failed = statuses.includes('error');
+    run.group.labelEl.textContent = `${count} tool calls`;
+    const hint = toolSummary(part);
+    const line = `${part.name || 'tool'}${hint ? ' · ' + hint : ''}`;
+    run.group.hintEl.textContent = line;
+    run.group.hintEl.title = line;
+    renderStatusPill(run.group.pillEl, running ? 'running' : failed ? 'error' : 'completed');
+  }
+
+  function addToolToRun(run, record) {
+    run.tools.push(record);
+    record.run = run;
+    if (run.tools.length === 1) {
+      ui.messages.append(record.element);
+      return;
+    }
+    if (!run.group) {
+      const labelEl = h('span', { class: 'tool-group__label' });
+      const hintEl = h('span', { class: 'tool-group__hint' });
+      const pillEl = h('span', { class: 'pill' });
+      const bodyEl = h('div', { class: 'tool-group__body' });
+      const element = h(
+        'details',
+        { class: 'tool-group' },
+        h('summary', { class: 'tool-group__summary' }, labelEl, hintEl, pillEl),
+        bodyEl
+      );
+      const first = run.tools[0].element;
+      first.before(element);
+      bodyEl.append(first);
+      run.group = { element, labelEl, hintEl, pillEl, bodyEl };
+    }
+    run.group.bodyEl.append(record.element);
+    updateToolRun(run);
+  }
+
+  function appendPart(message, part) {
+    const record = store.dom.messages.get(message.id);
+    if (!record || !part) return null;
+    if (!part.__key) part.__key = `part-${++store.partKey}`;
+
+    let element = null;
+    let extra = null;
+    if (part.type === 'text') {
+      closeBurst();
+      element = h('div', { class: 'md' });
+      if (part._streaming) {
+        element.classList.add('md--streaming');
+        element.textContent = part.text || '';
+      } else {
+        renderMarkdownInto(element, part.text || '');
+      }
+      record.body.append(element);
+      revealMessage(record);
+    } else if (part.type === 'reasoning') {
+      const run = ensureReasoningRun();
+      const text = h('div', { class: 'reasoning-run__segment' }, part.text || '');
+      run.body.append(text);
+      run.count += 1;
+      run.countEl.hidden = run.count <= 1;
+      run.countEl.textContent = String(run.count);
+      run.previewEl.textContent = latestLine(part.text || '');
+      element = run.element;
+      extra = { textEl: text, previewEl: run.previewEl };
+    } else if (part.type === 'tool') {
+      if (!part.callId) part.callId = `call-${part.__key}`;
+      const toolRecord = createToolElement(part);
+      toolRecord.part = part;
+      addToolToRun(ensureToolRun(), toolRecord);
+      element = toolRecord.element;
+      extra = toolRecord;
+      store.dom.tools.set(toolDomKey(message.id, part.callId), toolRecord);
+    } else if (part.type === 'file') {
+      closeBurst();
+      element = createFileElement(part);
+      record.body.append(element);
+      revealMessage(record);
+    } else if (typeof part.text === 'string') {
+      closeBurst();
+      element = h('div', { class: 'md' });
+      renderMarkdownInto(element, part.text);
+      record.body.append(element);
+      revealMessage(record);
+    }
+
+    if (!element) return null;
+    removePending(message);
+    const partRecord = { part, element, type: part.type, ...(extra || {}) };
+    record.parts.set(part.__key, partRecord);
+    store.dom.parts.set(part.__key, partRecord);
+    return partRecord;
+  }
+
+  function createToolElement(part) {
+    const icon = h('span', { class: 'tool__icon', 'aria-hidden': 'true' });
+    const name = h('span', { class: 'tool__name' });
+    const hint = h('span', { class: 'tool__hint' });
+    const pill = h('span', { class: 'pill' });
+    const summary = h('summary', { class: 'tool__summary' }, icon, name, hint, pill);
+    const inputPre = h('pre', { class: 'tool__pre' });
+    const inputSection = h(
+      'div',
+      { class: 'tool__section' },
+      h('div', { class: 'tool__label' }, 'Input'),
+      inputPre
+    );
+    const outputPre = h('pre', { class: 'tool__pre' });
+    const outputSection = h(
+      'div',
+      { class: 'tool__section tool__output' },
+      h('div', { class: 'tool__label' }, 'Output'),
+      outputPre
+    );
+    const metaPre = h('pre', { class: 'tool__pre' });
+    const metaSection = h(
+      'div',
+      { class: 'tool__section' },
+      h('div', { class: 'tool__label' }, 'Metadata'),
+      metaPre
+    );
+    const body = h('div', { class: 'tool__body' }, inputSection, outputSection, metaSection);
+    const element = h('details', { class: 'tool' }, summary, body);
+    const record = {
+      element,
+      nameEl: name,
+      hintEl: hint,
+      pillEl: pill,
+      inputPre,
+      outputSection,
+      outputPre,
+      metaSection,
+      metaPre,
+    };
+    updateToolElement(record, part);
+    return record;
+  }
+
+  function normalizeToolStatus(status) {
+    if (status === 'running' || status === 'error') return status;
+    return 'completed';
+  }
+
+  function updateToolElement(record, part) {
+    record.part = part;
+    const status = normalizeToolStatus(part.status);
+    record.element.classList.toggle('tool--error', status === 'error');
+    record.element.dataset.status = status;
+    record.nameEl.textContent = part.name || 'tool';
+    const summary = toolSummary(part);
+    record.hintEl.textContent = summary;
+    record.hintEl.title = summary;
+
+    renderStatusPill(record.pillEl, status);
+
+    record.inputPre.textContent = pretty(part.input === undefined ? {} : part.input);
+
+    const output = part.output === null || part.output === undefined ? '' : String(part.output);
+    record.outputSection.hidden = status === 'running' && !output;
+    record.outputPre.textContent = output || (status === 'running' ? '' : 'No output');
+
+    const hasMeta =
+      part.metadata !== null &&
+      part.metadata !== undefined &&
+      (typeof part.metadata !== 'object' || Object.keys(part.metadata).length > 0);
+    record.metaSection.hidden = !hasMeta;
+    if (hasMeta) record.metaPre.textContent = pretty(part.metadata);
+    updateToolRun(record.run);
+  }
+
+  function createFileElement(part) {
+    const path = part.path || 'file';
+    const icon = h('span', { class: 'file-part__icon', 'aria-hidden': 'true' });
+    const summary = h('summary', {}, icon, h('span', { class: 'file-part__path' }, path));
+    const code = h('code');
+    code.append(highlightCode(part.text || '', langFromPath(path)));
+    const pre = h('pre', { class: 'file-part__pre' }, code);
+    return h('details', { class: 'file-part' }, summary, pre);
+  }
+
+  function updateTextPartDom(message, part) {
+    const record = store.dom.parts.get(part.__key);
+    if (!record) return;
+    if (part.type === 'text') {
+      record.element.classList.remove('md--streaming');
+      renderMarkdownInto(record.element, part.text || '');
+    } else if (part.type === 'reasoning' && record.textEl) {
+      record.textEl.textContent = part.text || '';
+      if (record.previewEl) record.previewEl.textContent = latestLine(part.text || '');
+    }
+  }
+
+  function afterMessageChange({ force = false } = {}) {
+    if (force) store.autoScroll = true;
+    if (store.autoScroll) scrollChatToBottom();
+    updateJumpPill();
+  }
+
+  function isNearBottom() {
+    const element = ui.chatScroll;
+    return element.scrollHeight - element.scrollTop - element.clientHeight < 130;
+  }
+
+  function scrollChatToBottom() {
+    const element = ui.chatScroll;
+    element.scrollTop = element.scrollHeight;
+  }
+
+  function updateJumpPill() {
+    ui.jumpLatest.hidden = store.autoScroll || store.messages.length === 0 || !store.active;
+  }
+
+  function hasRunningTools(message) {
+    return message.parts.some((part) => part.type === 'tool' && normalizeToolStatus(part.status) === 'running');
+  }
+
+  function removeMessage(messageId) {
+    const record = store.dom.messages.get(messageId);
+    if (record) {
+      record.article.remove();
+      for (const partRecord of record.parts.values()) {
+        store.dom.parts.delete(partRecord.part.__key);
+        if (partRecord.part.type === 'tool') {
+          store.dom.tools.delete(toolDomKey(messageId, partRecord.part.callId));
+        }
+      }
+      store.dom.messages.delete(messageId);
+    }
+    const index = store.messages.findIndex((message) => message.id === messageId);
+    if (index >= 0) store.messages.splice(index, 1);
+    renderEmptyState();
+    updateJumpPill();
+  }
+
+  // =========================================================================
+  // 10. Markdown, inline formatting and code highlighting
+  // =========================================================================
+
+  function renderMarkdownInto(container, source) {
+    container.replaceChildren(markdownFragment(source));
+  }
+
+  function markdownFragment(source) {
+    const fragment = document.createDocumentFragment();
+    const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n');
+    let index = 0;
+
+    while (index < lines.length) {
+      const line = lines[index];
+      if (/^\s*$/.test(line)) {
+        index += 1;
+        continue;
+      }
+
+      const fence = line.match(/^\s{0,3}(`{3,}|~{3,})[ \t]*([A-Za-z0-9_+.-]*)/);
+      if (fence) {
+        const marker = fence[1][0];
+        const minimum = fence[1].length;
+        const language = (fence[2] || '').toLowerCase();
+        const close = new RegExp(`^\\s{0,3}${escapeRegExp(marker)}{${minimum},}\\s*$`);
+        const code = [];
+        index += 1;
+        while (index < lines.length && !close.test(lines[index])) {
+          code.push(lines[index]);
+          index += 1;
+        }
+        if (index < lines.length) index += 1;
+        fragment.append(createCodeBlock(code.join('\n'), language));
+        continue;
+      }
+
+      const heading = line.match(/^(#{1,6})\s+(.*?)\s*$/);
+      if (heading) {
+        const level = heading[1].length;
+        const element = h(`h${level}`);
+        element.append(renderInline(heading[2].replace(/\s+#+\s*$/, '')));
+        fragment.append(element);
+        index += 1;
+        continue;
+      }
+
+      if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+        fragment.append(h('hr'));
+        index += 1;
+        continue;
+      }
+
+      if (/^\s{0,3}>/.test(line)) {
+        const quote = [];
+        while (index < lines.length && /^\s{0,3}>/.test(lines[index])) {
+          quote.push(lines[index].replace(/^\s{0,3}>\s?/, ''));
+          index += 1;
+        }
+        const block = h('blockquote');
+        block.append(markdownFragment(quote.join('\n')));
+        fragment.append(block);
+        continue;
+      }
+
+      const listMatch = line.match(/^(\s{0,3})([-+*]|\d{1,9}[.)])\s+(.*)$/);
+      if (listMatch) {
+        const ordered = /\d/.test(listMatch[2]);
+        const list = h(ordered ? 'ol' : 'ul');
+        while (index < lines.length) {
+          const match = lines[index].match(/^(\s{0,3})([-+*]|\d{1,9}[.)])\s+(.*)$/);
+          if (!match || /\d/.test(match[2]) !== ordered) break;
+          let itemText = match[3];
+          index += 1;
+          while (index < lines.length) {
+            if (/^\s*$/.test(lines[index])) {
+              let next = index;
+              while (next < lines.length && /^\s*$/.test(lines[next])) next += 1;
+              const nextMatch = next < lines.length ? lines[next].match(/^(\s{0,3})([-+*]|\d{1,9}[.)])\s+/) : null;
+              if (nextMatch && /\d/.test(nextMatch[2]) === ordered) index = next;
+              break;
+            }
+            const continuation = lines[index].match(/^\s{2,}(.*)$/);
+            const nestedList = lines[index].match(/^\s{0,3}([-+*]|\d{1,9}[.)])\s+/);
+            if (continuation && !nestedList) {
+              itemText += `\n${continuation[1]}`;
+              index += 1;
+            } else {
+              break;
+            }
+          }
+          const item = h('li');
+          item.append(renderInline(itemText));
+          list.append(item);
+          if (index < lines.length && /^\s*$/.test(lines[index])) {
+            let next = index;
+            while (next < lines.length && /^\s*$/.test(lines[next])) next += 1;
+            const nextMatch = next < lines.length ? lines[next].match(/^(\s{0,3})([-+*]|\d{1,9}[.)])\s+/) : null;
+            if (nextMatch && /\d/.test(nextMatch[2]) === ordered) index = next;
+            else break;
+          }
+        }
+        fragment.append(list);
+        continue;
+      }
+
+      if (line.includes('|') && index + 1 < lines.length && isTableDelimiter(lines[index + 1])) {
+        const header = splitTableRow(line);
+        const alignments = splitTableRow(lines[index + 1]).map((cell) => {
+          const left = cell.startsWith(':');
+          const right = cell.endsWith(':');
+          return left && right ? 'center' : right ? 'right' : left ? 'left' : '';
+        });
+        index += 2;
+        const table = h('table');
+        const thead = h('thead');
+        const headRow = h('tr');
+        header.forEach((cell, cellIndex) => {
+          const th = h('th');
+          if (alignments[cellIndex]) th.setAttribute('data-align', alignments[cellIndex]);
+          th.append(renderInline(cell));
+          headRow.append(th);
+        });
+        thead.append(headRow);
+        const tbody = h('tbody');
+        while (index < lines.length && lines[index].includes('|') && !/^\s*$/.test(lines[index])) {
+          const cells = splitTableRow(lines[index]);
+          const row = h('tr');
+          for (let cellIndex = 0; cellIndex < Math.max(header.length, cells.length); cellIndex += 1) {
+            const td = h('td');
+            if (alignments[cellIndex]) td.setAttribute('data-align', alignments[cellIndex]);
+            td.append(renderInline(cells[cellIndex] || ''));
+            row.append(td);
+          }
+          tbody.append(row);
+          index += 1;
+        }
+        table.append(thead, tbody);
+        fragment.append(h('div', { class: 'md-table' }, table));
+        continue;
+      }
+
+      const paragraph = [];
+      while (index < lines.length && !startsBlock(lines, index)) {
+        paragraph.push(lines[index]);
+        index += 1;
+      }
+      if (paragraph.length) {
+        const element = h('p');
+        element.append(renderInline(paragraph.join('\n')));
+        fragment.append(element);
+      } else {
+        index += 1;
+      }
+    }
+    return fragment;
+  }
+
+  function startsBlock(lines, index) {
+    const line = lines[index];
+    if (!line || /^\s*$/.test(line)) return true;
+    if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) return true;
+    if (/^(#{1,6})\s+/.test(line)) return true;
+    if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) return true;
+    if (/^\s{0,3}>/.test(line)) return true;
+    if (/^(\s{0,3})([-+*]|\d{1,9}[.)])\s+/.test(line)) return true;
+    if (line.includes('|') && index + 1 < lines.length && isTableDelimiter(lines[index + 1])) return true;
+    return false;
+  }
+
+  function splitTableRow(line) {
+    let value = String(line).trim();
+    if (value.startsWith('|')) value = value.slice(1);
+    if (value.endsWith('|')) value = value.slice(0, -1);
+    return value.split('|').map((cell) => cell.trim());
+  }
+
+  function isTableDelimiter(line) {
+    const cells = splitTableRow(line);
+    return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+  }
+
+  function escapeRegExp(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function renderInline(source) {
+    const fragment = document.createDocumentFragment();
+    const text = String(source ?? '');
+    let buffer = '';
+    let index = 0;
+
+    const flush = () => {
+      if (!buffer) return;
+      fragment.append(document.createTextNode(buffer));
+      buffer = '';
+    };
+
+    while (index < text.length) {
+      const char = text[index];
+
+      if (char === '\\' && index + 1 < text.length && /[\\`*_{}[\]()#+\-.!]/.test(text[index + 1])) {
+        buffer += text[index + 1];
+        index += 2;
+        continue;
+      }
+
+      if (char === '`') {
+        let run = 1;
+        while (text[index + run] === '`') run += 1;
+        const close = text.indexOf('`'.repeat(run), index + run);
+        if (close !== -1) {
+          flush();
+          const code = text.slice(index + run, close).replace(/\n/g, ' ');
+          fragment.append(h('code', {}, code));
+          index = close + run;
+          continue;
+        }
+      }
+
+      if (text.startsWith('**', index) || text.startsWith('__', index)) {
+        const delimiter = text.slice(index, index + 2);
+        const close = text.indexOf(delimiter, index + 2);
+        if (close > index + 2) {
+          flush();
+          const strong = h('strong');
+          strong.append(renderInline(text.slice(index + 2, close)));
+          fragment.append(strong);
+          index = close + 2;
+          continue;
+        }
+      }
+
+      if (char === '*' || char === '_') {
+        const previousIsWord = index > 0 && /[A-Za-z0-9]/.test(text[index - 1]);
+        if (char === '_' && previousIsWord) {
+          buffer += char;
+          index += 1;
+          continue;
+        }
+        const close = text.indexOf(char, index + 1);
+        const nextChar = close !== -1 ? text[close + 1] : '';
+        const canClose =
+          close > index + 1 &&
+          !/\s/.test(text[index + 1]) &&
+          !/\s/.test(text[close - 1]) &&
+          !(char === '_' && /[A-Za-z0-9]/.test(nextChar || ''));
+        if (canClose) {
+          flush();
+          const emphasis = h('em');
+          emphasis.append(renderInline(text.slice(index + 1, close)));
+          fragment.append(emphasis);
+          index = close + 1;
+          continue;
+        }
+      }
+
+      if (char === '[') {
+        const closeBracket = text.indexOf(']', index + 1);
+        if (closeBracket !== -1 && text[closeBracket + 1] === '(') {
+          const closeParen = text.indexOf(')', closeBracket + 2);
+          if (closeParen !== -1) {
+            flush();
+            const label = text.slice(index + 1, closeBracket);
+            const rawHref = text.slice(closeBracket + 2, closeParen);
+            const href = safeHref(rawHref);
+            if (href) {
+              const anchor = h('a', { href, target: '_blank', rel: 'noopener noreferrer' });
+              anchor.append(renderInline(label));
+              fragment.append(anchor);
+            } else {
+              fragment.append(renderInline(label));
+            }
+            index = closeParen + 1;
+            continue;
+          }
+        }
+      }
+
+      if (char === '\n') {
+        flush();
+        fragment.append(h('br'));
+        index += 1;
+        continue;
+      }
+
+      buffer += char;
+      index += 1;
+    }
+    flush();
+    return fragment;
+  }
+
+  function safeHref(raw) {
+    const value = String(raw ?? '').trim();
+    if (!value) return null;
+    try {
+      const url = new URL(value, window.location.href);
+      if (/^https?:$/.test(url.protocol) || url.protocol === 'mailto:' || url.protocol === 'tel:') {
+        return url.href;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function createCodeBlock(code, language) {
+    const normalized = normalizeLang(language);
+    const label = language || (normalized ? normalized : 'text');
+    const languageEl = h('span', { class: 'code-block__lang' }, label);
+    const copy = h('button', { class: 'code-block__copy', type: 'button', 'aria-label': 'Copy code' }, 'Copy');
+    copy.addEventListener('click', async () => {
+      const ok = await copyText(code);
+      copy.textContent = ok ? 'Copied' : 'Failed';
+      copy.setAttribute('aria-label', ok ? 'Code copied' : 'Copy failed');
+      window.setTimeout(() => {
+        copy.textContent = 'Copy';
+        copy.setAttribute('aria-label', 'Copy code');
+      }, 1600);
+    });
+    const head = h('div', { class: 'code-block__head' }, languageEl, copy);
+    const codeEl = h('code');
+    codeEl.append(highlightCode(code, normalized));
+    const pre = h('pre', { class: 'code-block__pre' }, codeEl);
+    return h('div', { class: 'code-block' }, head, pre);
+  }
+
+  const LANGUAGE_ALIASES = {
+    rust: 'rust',
+    rs: 'rust',
+    js: 'js',
+    javascript: 'js',
+    jsx: 'js',
+    ts: 'js',
+    tsx: 'js',
+    typescript: 'js',
+    mjs: 'js',
+    cjs: 'js',
+    json: 'json',
+    jsonc: 'json',
+    sh: 'sh',
+    bash: 'sh',
+    shell: 'sh',
+    zsh: 'sh',
+    fish: 'sh',
+    yaml: 'yaml',
+    yml: 'yaml',
+  };
+
+  const EXTENSION_LANGUAGE = {
+    rs: 'rust',
+    js: 'js',
+    mjs: 'js',
+    cjs: 'js',
+    jsx: 'js',
+    ts: 'js',
+    tsx: 'js',
+    json: 'json',
+    sh: 'sh',
+    bash: 'sh',
+    zsh: 'sh',
+    yml: 'yaml',
+    yaml: 'yaml',
+  };
+
+  const KEYWORDS = {
+    rust: new Set(
+      'fn let mut pub use mod struct enum impl trait for while loop if else match return async await move ref self Self where const static unsafe crate super dyn break continue in as type union'.split(
+        ' '
+      )
+    ),
+    js: new Set(
+      'const let var function return if else for while do switch case break continue class extends new this typeof instanceof in of await async try catch finally throw import from export default delete void yield static get set'.split(
+        ' '
+      )
+    ),
+    sh: new Set(
+      'if then else elif fi for while do done case esac function return export local echo cd ls cat grep sed awk curl git npm node cargo source unset'.split(
+        ' '
+      )
+    ),
+    yaml: new Set([]),
+    json: new Set([]),
+  };
+
+  const BOOLEAN_WORDS = new Set(['true', 'false', 'null', 'undefined', 'yes', 'no', 'on', 'off']);
+
+  const LANGUAGE_CONFIG = {
+    rust: { line: '//', block: ['/*', '*/'], strings: ['"', "'"], keywords: KEYWORDS.rust },
+    js: { line: '//', block: ['/*', '*/'], strings: ['"', "'", '`'], keywords: KEYWORDS.js },
+    json: { line: '//', block: null, strings: ['"'], keywords: KEYWORDS.json },
+    sh: { line: '#', block: null, strings: ['"', "'"], keywords: KEYWORDS.sh },
+    yaml: { line: '#', block: null, strings: ['"', "'"], keywords: KEYWORDS.yaml },
+  };
+
+  function normalizeLang(language) {
+    const value = String(language || '').toLowerCase();
+    return LANGUAGE_ALIASES[value] || null;
+  }
+
+  function langFromPath(path) {
+    const match = String(path || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return match ? EXTENSION_LANGUAGE[match[1]] || null : null;
+  }
+
+  function highlightCode(code, language) {
+    const config = LANGUAGE_CONFIG[language];
+    const fragment = document.createDocumentFragment();
+    if (!config) {
+      fragment.append(document.createTextNode(code));
+      return fragment;
+    }
+
+    let index = 0;
+    let buffer = '';
+    const flush = () => {
+      if (!buffer) return;
+      fragment.append(document.createTextNode(buffer));
+      buffer = '';
+    };
+    const push = (className, value) => {
+      flush();
+      fragment.append(h('span', { class: className }, value));
+    };
+
+    while (index < code.length) {
+      const char = code[index];
+      const rest = code.slice(index);
+
+      if (config.line) {
+        const hashComment = config.line === '#' && (index === 0 || /\s/.test(code[index - 1]));
+        if (rest.startsWith(config.line) && (config.line !== '#' || hashComment)) {
+          let end = code.indexOf('\n', index);
+          if (end === -1) end = code.length;
+          push('tok-com', code.slice(index, end));
+          index = end;
+          continue;
+        }
+      }
+
+      if (config.block && rest.startsWith(config.block[0])) {
+        let end = code.indexOf(config.block[1], index + config.block[0].length);
+        end = end === -1 ? code.length : end + config.block[1].length;
+        push('tok-com', code.slice(index, end));
+        index = end;
+        continue;
+      }
+
+      if (config.strings.includes(char)) {
+        let end = index + 1;
+        while (end < code.length) {
+          if (code[end] === '\\') {
+            end += 2;
+            continue;
+          }
+          if (code[end] === char) {
+            end += 1;
+            break;
+          }
+          end += 1;
+        }
+        push('tok-str', code.slice(index, end));
+        index = end;
+        continue;
+      }
+
+      if (/[0-9]/.test(char) && (index === 0 || !/[A-Za-z0-9_$]/.test(code[index - 1]))) {
+        let end = index + 1;
+        while (end < code.length && /[0-9a-fA-FxXoObB._]/.test(code[end])) end += 1;
+        push('tok-num', code.slice(index, end));
+        index = end;
+        continue;
+      }
+
+      if (/[A-Za-z_$]/.test(char)) {
+        let end = index + 1;
+        while (end < code.length && /[A-Za-z0-9_$]/.test(code[end])) end += 1;
+        const word = code.slice(index, end);
+        if (config.keywords.has(word)) push('tok-key', word);
+        else if (BOOLEAN_WORDS.has(word)) push('tok-bool', word);
+        else buffer += word;
+        index = end;
+        continue;
+      }
+
+      buffer += char;
+      index += 1;
+    }
+    flush();
+    return fragment;
+  }
+
+  // =========================================================================
+  // 11. Server-sent events
+  // =========================================================================
+
+  function setConnection(state) {
+    store.connection = state;
+    const labels = {
+      connected: { text: 'Live', aria: 'Connected' },
+      connecting: { text: 'Connecting', aria: 'Connecting' },
+      reconnecting: { text: 'Retry', aria: 'Reconnecting' },
+      offline: { text: 'Offline', aria: 'Offline' },
+    };
+    const info = labels[state] || labels.connecting;
+    ui.connection.dataset.state = state;
+    ui.connectionLabel.textContent = info.text;
+    ui.connection.setAttribute('aria-label', `Connection: ${info.aria}`);
+    ui.connection.title = `Connection: ${info.aria}`;
+  }
+
+  function connectEvents() {
+    if (store.stream.retryTimer) {
+      clearTimeout(store.stream.retryTimer);
+      store.stream.retryTimer = null;
+    }
+    if (!('EventSource' in window)) {
+      setConnection('offline');
+      return;
+    }
+    if (!navigator.onLine) {
+      setConnection('offline');
+      return;
+    }
+    if (store.stream.source) {
+      try {
+        store.stream.source.close();
+      } catch {
+        // Ignore a stale source.
+      }
+      store.stream.source = null;
+    }
+
+    setConnection(store.stream.everConnected ? 'reconnecting' : 'connecting');
+    const source = new EventSource('/api/events');
+    store.stream.source = source;
+
+    source.onopen = () => {
+      if (store.stream.source !== source) return;
+      store.stream.attempt = 0;
+      store.stream.everConnected = true;
+      setConnection('connected');
+      if (store.stream.needsResync) {
+        store.stream.needsResync = false;
+        scheduleResync();
+      }
+    };
+
+    source.onmessage = (event) => {
+      if (store.stream.source !== source) return;
+      handleSseData(event.data);
+    };
+
+    source.onerror = () => {
+      if (store.stream.source !== source) return;
+      try {
+        source.close();
+      } catch {
+        // Ignore.
+      }
+      store.stream.source = null;
+      store.stream.needsResync = true;
+      setConnection(navigator.onLine ? 'reconnecting' : 'offline');
+      scheduleReconnect();
+    };
+  }
+
+  function scheduleReconnect() {
+    if (store.stream.retryTimer) return;
+    if (!navigator.onLine) {
+      setConnection('offline');
+      return;
+    }
+    const attempt = store.stream.attempt;
+    store.stream.attempt = Math.min(store.stream.attempt + 1, 6);
+    const delay = Math.min(30_000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 350);
+    store.stream.retryTimer = window.setTimeout(() => {
+      store.stream.retryTimer = null;
+      connectEvents();
+    }, delay);
+  }
+
+  function reconnectNow() {
+    if (store.stream.retryTimer) {
+      clearTimeout(store.stream.retryTimer);
+      store.stream.retryTimer = null;
+    }
+    store.stream.attempt = 0;
+    if (store.stream.source) {
+      try {
+        store.stream.source.close();
+      } catch {
+        // Ignore.
+      }
+      store.stream.source = null;
+    }
+    connectEvents();
+  }
+
+  function scheduleResync() {
+    if (!store.active || store.messageLoading) return;
+    if (store.stream.resyncTimer) clearTimeout(store.stream.resyncTimer);
+    store.stream.resyncTimer = window.setTimeout(() => {
+      store.stream.resyncTimer = null;
+      if (store.messageLoading) return;
+      loadActiveDetail({ quiet: true });
+    }, 180);
+  }
+
+  function isActiveEvent(event) {
+    return Boolean(
+      store.active &&
+        event &&
+        event.harness === store.active.harness &&
+        String(event.sessionId) === String(store.active.id)
+    );
+  }
+
+  function handleSseData(raw) {
+    let event;
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!event || typeof event !== 'object') return;
+
+    switch (event.type) {
+      case 'hello':
+        if (store.connection !== 'connected') setConnection('connected');
+        break;
+      case 'session.created':
+        handleSessionCreated(event);
+        break;
+      case 'session.status':
+        handleSessionStatus(event);
+        break;
+      case 'permission.asked':
+        handlePermissionAsked(event);
+        break;
+      case 'message.started':
+        if (isActiveEvent(event)) {
+          ensureActiveMessage(event.messageId, event.role || 'assistant');
+          if (store.active) store.active.running = true;
+          renderComposer();
+        }
+        break;
+      case 'message.delta':
+        if (isActiveEvent(event)) handleMessageDelta(event);
+        break;
+      case 'message.completed':
+        if (isActiveEvent(event)) handleMessageCompleted(event);
+        break;
+      case 'tool.started':
+        if (isActiveEvent(event)) handleToolStarted(event);
+        break;
+      case 'tool.finished':
+        if (isActiveEvent(event)) handleToolFinished(event);
+        break;
+      case 'session.updated':
+        handleSessionUpdated(event);
+        break;
+      case 'error':
+        handleStreamError(event);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleSessionStatus(event) {
+    const running = event.status === 'running';
+    const session = findStoreSession(event.harness, event.sessionId);
+    if (session) {
+      session.running = running;
+      patchSessionItem(session);
+    }
+    if (isActiveEvent(event) && store.active) {
+      store.active.running = running;
+      if (event.status === 'error' && event.detail) showToast(String(event.detail), 'error');
+      renderComposer();
+    }
+    if (!running) {
+      // Titles and timestamps change server-side while a turn runs.
+      if (sessionsRefreshTimer) clearTimeout(sessionsRefreshTimer);
+      sessionsRefreshTimer = window.setTimeout(() => {
+        sessionsRefreshTimer = null;
+        loadSessions();
+      }, 700);
+    }
+    if (isActiveEvent(event)) {
+      // Goal rounds and subagents advance server-side; refresh the dock when
+      // a turn ends.
+      if (goalRefreshTimer) clearTimeout(goalRefreshTimer);
+      goalRefreshTimer = window.setTimeout(() => {
+        goalRefreshTimer = null;
+        loadGoal();
+        loadSubagents();
+      }, 700);
+    }
+  }
+
+  function handleSessionCreated(event) {
+    // dsh creates its session on the first prompt: the hub announces the real
+    // id and replaces the local draft.
+    const replaces = event.replaces ? String(event.replaces) : null;
+    if (replaces && store.active && String(store.active.id) === replaces) {
+      store.active.id = event.sessionId;
+      store.active.draft = false;
+      store.active.title = event.title || store.active.title;
+      store.active.project = event.project || store.active.project;
+      renderHeader();
+      loadGoal();
+    }
+    if (replaces) {
+      const draft = findStoreSession(event.harness, replaces);
+      if (draft) {
+        draft.id = event.sessionId;
+        draft.draft = false;
+      }
+    }
+    upsertSession(
+      {
+        id: event.sessionId,
+        harness: event.harness,
+        project: event.project,
+        title: event.title || 'New session',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        running: true,
+      },
+      { prepend: true }
+    );
+  }
+
+  function handlePermissionAsked(event) {
+    if (!isActiveEvent(event)) {
+      showToast(`${event.action || 'Action'} permission requested in another session`, 'info');
+      return;
+    }
+    store.permission = event;
+    renderPermissionBanner();
+  }
+
+  function renderPermissionBanner() {
+    if (!ui.permissionBanner) return;
+    const permission = store.permission;
+    if (!permission) {
+      ui.permissionBanner.hidden = true;
+      return;
+    }
+    ui.permissionTitle.textContent = `${permission.action || 'Action'} permission requested`;
+    const resources = Array.isArray(permission.resources) ? permission.resources.join(', ') : '';
+    ui.permissionDetail.textContent = resources;
+    ui.permissionBanner.hidden = false;
+  }
+
+  async function replyPermission(decision) {
+    const permission = store.permission;
+    if (!permission) return;
+    store.permission = null;
+    renderPermissionBanner();
+    try {
+      await api(
+        `/api/sessions/${encodeURIComponent(permission.harness)}/${encodeURIComponent(permission.sessionId)}/permission/${encodeURIComponent(permission.requestId)}`,
+        { method: 'POST', body: { decision } }
+      );
+      showToast(decision === 'reject' ? 'Permission rejected' : 'Permission granted', 'info');
+    } catch (error) {
+      showToast(error.message || 'Could not answer the permission request', 'error');
+    }
+  }
+
+  function handleSessionUpdated(event) {
+    const session = findStoreSession(event.harness, event.sessionId);
+    if (session) {
+      session.title = event.title || session.title;
+      patchSessionItem(session);
+    }
+    if (isActiveEvent(event) && store.active) {
+      store.active.title = event.title || store.active.title;
+      renderHeader();
+    }
+  }
+
+  function handleStreamError(event) {
+    const message = String(event.message || 'Something went wrong.');
+    if (isActiveEvent(event) && store.active) {
+      store.active.running = false;
+      renderComposer();
+      showToast(message, 'error');
+    } else if (!event.sessionId) {
+      showToast(message, 'error');
+    }
+  }
+
+  function ensureActiveMessage(messageId, role = 'assistant') {
+    let id = messageId;
+    if (!id) id = `stream-${++local.seq}`;
+    else id = String(id);
+    let message = store.messages.find((entry) => entry.id === id);
+    if (!message) {
+      message = normalizeMessage({ id, role, createdAt: Date.now(), parts: [] });
+      store.messages.push(message);
+      appendMessage(message, { scroll: false });
+      afterMessageChange();
+    }
+    return message;
+  }
+
+  function handleMessageDelta(event) {
+    const message = ensureActiveMessage(event.messageId, 'assistant');
+    const type = event.part === 'reasoning' ? 'reasoning' : 'text';
+    const delta = typeof event.delta === 'string' ? event.delta : '';
+    if (!delta) return;
+    let part = message.parts[message.parts.length - 1];
+    if (!part || part.type !== type) {
+      part = { type, text: '', _streaming: true };
+      message.parts.push(part);
+      appendPart(message, part);
+    }
+    part.text = (part.text || '') + delta;
+    part._streaming = true;
+    const record = store.dom.parts.get(part.__key);
+    if (record) {
+      if (type === 'text') {
+        record.element.classList.add('md--streaming');
+        record.element.textContent = part.text;
+      } else if (record.textEl) {
+        record.textEl.textContent = part.text;
+        if (record.previewEl) record.previewEl.textContent = latestLine(part.text);
+      }
+    }
+    if (store.active) store.active.running = true;
+    afterMessageChange();
+    renderComposer();
+  }
+
+  function handleMessageCompleted(event) {
+    const message = ensureActiveMessage(event.messageId, 'assistant');
+    const finalText = typeof event.text === 'string' ? event.text : '';
+    const textParts = message.parts.filter((part) => part.type === 'text');
+    const target =
+      [...textParts].reverse().find((part) => part._streaming) || textParts[textParts.length - 1] || null;
+    if (finalText) {
+      if (target) {
+        target.text = finalText;
+        target._streaming = false;
+        updateTextPartDom(message, target);
+      } else {
+        const part = { type: 'text', text: finalText, _streaming: false };
+        message.parts.push(part);
+        appendPart(message, part);
+      }
+    }
+    for (const part of message.parts) {
+      if (part.type === 'text' && part._streaming) {
+        part._streaming = false;
+        updateTextPartDom(message, part);
+      }
+    }
+    removePending(message);
+    if (store.active && !hasRunningTools(message)) {
+      store.active.running = false;
+    }
+    afterMessageChange();
+    renderComposer();
+  }
+
+  function findToolPart(message, callId) {
+    return message.parts.find((part) => part.type === 'tool' && part.callId === callId) || null;
+  }
+
+  function handleToolStarted(event) {
+    const message = ensureActiveMessage(event.messageId, 'assistant');
+    const callId = event.callId || `call-${++local.seq}`;
+    let part = findToolPart(message, callId);
+    if (!part) {
+      part = {
+        type: 'tool',
+        callId,
+        name: event.name || 'tool',
+        status: 'running',
+        input: event.input,
+        output: '',
+        metadata: null,
+      };
+      message.parts.push(part);
+      appendPart(message, part);
+    } else {
+      part.name = event.name || part.name;
+      part.input = event.input;
+      part.status = 'running';
+      syncToolDom(message, part);
+    }
+    if (store.active) store.active.running = true;
+    afterMessageChange();
+    renderComposer();
+  }
+
+  function handleToolFinished(event) {
+    const callId = event.callId;
+    let message = store.messages.find((entry) => entry.parts.some((part) => part.type === 'tool' && part.callId === callId));
+    if (!message) message = ensureActiveMessage(event.messageId, 'assistant');
+    let part = findToolPart(message, callId);
+    if (!part) {
+      part = {
+        type: 'tool',
+        callId,
+        name: event.name || 'tool',
+        status: 'completed',
+        input: {},
+        output: '',
+        metadata: null,
+      };
+      message.parts.push(part);
+      appendPart(message, part);
+    }
+    part.name = event.name || part.name;
+    part.status = event.status === 'error' ? 'error' : 'completed';
+    if (event.output !== undefined) part.output = event.output;
+    if (event.metadata !== undefined) part.metadata = event.metadata;
+    syncToolDom(message, part);
+    afterMessageChange();
+  }
+
+  function syncToolDom(message, part) {
+    const record = store.dom.tools.get(toolDomKey(message.id, part.callId));
+    if (record) updateToolElement(record, part);
+  }
+
+  // =========================================================================
+  // 12. Event wiring
+  // =========================================================================
+
+  let searchTimer = null;
+  let sessionsRefreshTimer = null;
+  let goalRefreshTimer = null;
+  let toastTimer = null;
+
+  function showToast(message, kind = 'info') {
+    ui.toast.textContent = message;
+    ui.toast.className = `toast${kind === 'error' ? ' toast--error' : ''}`;
+    ui.toast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      ui.toast.hidden = true;
+      toastTimer = null;
+    }, 4200);
+  }
+
+  function bindEvents() {
+    ui.menuBtn.addEventListener('click', openDrawer);
+    ui.drawerClose.addEventListener('click', () => closeDrawer());
+    ui.drawerBackdrop.addEventListener('click', () => closeDrawer());
+
+    ui.newSessionBtn.addEventListener('click', () => openNewSessionDialog());
+    ui.targetNew.addEventListener('click', () => openNewSessionDialog());
+
+    ui.refreshSessions.addEventListener('click', () => loadSessions({ announce: true }));
+    ui.searchInput.addEventListener('input', () => {
+      store.filters.q = ui.searchInput.value;
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => {
+        searchTimer = null;
+        loadSessions();
+      }, 260);
+    });
+
+    ui.harnessFilters.addEventListener('click', (event) => {
+      const chip = event.target.closest('.chip');
+      if (!chip) return;
+      const harness = chip.dataset.harness;
+      if (!harness || harness === store.filters.harness) return;
+      store.filters.harness = harness;
+      renderFilterChips();
+      loadSessions();
+    });
+
+    ui.sessionList.addEventListener('click', (event) => {
+      const retry = event.target.closest('[data-action="retry-sessions"]');
+      if (retry) {
+        loadSessions({ announce: true });
+        return;
+      }
+      const newSession = event.target.closest('[data-action="new-session"]');
+      if (newSession) {
+        openNewSessionDialog();
+        return;
+      }
+      const item = event.target.closest('.session-item');
+      if (!item) return;
+      const harness = item.dataset.harness;
+      const sessionId = item.dataset.sessionId;
+      const session = store.sessions.find(
+        (entry) => entry.harness === harness && String(entry.id) === String(sessionId)
+      );
+      if (session) openSession(session);
+    });
+
+    ui.permissionBanner.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-decision]');
+      if (button) replyPermission(button.dataset.decision);
+    });
+
+    ui.goalActions.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-goal-action]');
+      if (!button) return;
+      const action = button.dataset.goalAction;
+      if (action === 'edit') {
+        openGoalDialog('edit');
+      } else {
+        goalAction(action);
+      }
+    });
+    ui.goalToggle.addEventListener('click', () => toggleDock('goal'));
+    ui.subagentsToggle.addEventListener('click', () => toggleDock('subagents'));
+    ui.subagentsClose.addEventListener('click', () => toggleDock('subagents'));
+    ui.modelToggle.addEventListener('click', openModelDialog);
+    ui.modelClose.addEventListener('click', () => {
+      if (ui.modelDialog.open) ui.modelDialog.close();
+    });
+    ui.modelSearch.addEventListener('input', renderModelList);
+    document.addEventListener('click', (event) => {
+      if (!store.dock.goal && !store.dock.subagents) return;
+      if (event.target.closest('#session-dock')) return;
+      closeDockPopovers();
+    });
+    ui.goalAdd.addEventListener('click', () => openGoalDialog('create'));
+    ui.goalForm.addEventListener('submit', submitGoal);
+    ui.goalCancel.addEventListener('click', closeGoalDialog);
+    ui.goalClose.addEventListener('click', closeGoalDialog);
+
+    ui.composerForm.addEventListener('submit', sendMessage);
+    ui.composerInput.addEventListener('input', () => {
+      autoGrow();
+      renderComposer();
+    });
+    ui.composerInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (ui.sendBtn.disabled) return;
+      event.preventDefault();
+      ui.composerForm.requestSubmit();
+    });
+    ui.stopBtn.addEventListener('click', abortActive);
+    ui.composerHarness.addEventListener('change', () => {
+      store.target.harness = ui.composerHarness.value;
+    });
+    ui.composerProject.addEventListener('change', () => {
+      store.target.project = ui.composerProject.value;
+    });
+
+    ui.jumpLatest.addEventListener('click', () => {
+      store.autoScroll = true;
+      scrollChatToBottom();
+      updateJumpPill();
+    });
+    ui.chatScroll.addEventListener(
+      'scroll',
+      () => {
+        store.autoScroll = isNearBottom();
+        if (store.autoScroll) ui.jumpLatest.hidden = true;
+        else updateJumpPill();
+      },
+      { passive: true }
+    );
+
+    ui.newSessionForm.addEventListener('submit', submitNewSession);
+    ui.newSessionClose.addEventListener('click', closeNewSessionDialog);
+    ui.newSessionCancel.addEventListener('click', closeNewSessionDialog);
+    ui.newHarness.addEventListener('change', updateNewSessionCreateState);
+    ui.newProject.addEventListener('change', updateNewSessionCreateState);
+    ui.newSessionDialog.addEventListener('cancel', (event) => {
+      if (store.creatingNew) event.preventDefault();
+    });
+    ui.newSessionDialog.addEventListener('close', () => {
+      if (!store.creatingNew) setNewSessionError('');
+    });
+
+    window.addEventListener('resize', autoGrow);
+    window.addEventListener('online', () => {
+      reconnectNow();
+      scheduleResync();
+    });
+    window.addEventListener('offline', () => {
+      setConnection('offline');
+      if (store.stream.retryTimer) {
+        clearTimeout(store.stream.retryTimer);
+        store.stream.retryTimer = null;
+      }
+      if (store.stream.source) {
+        try {
+          store.stream.source.close();
+        } catch {
+          // Ignore.
+        }
+        store.stream.source = null;
+      }
+      store.stream.needsResync = true;
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!navigator.onLine) {
+        setConnection('offline');
+        return;
+      }
+      if (!store.stream.source) reconnectNow();
+      else scheduleResync();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        if (ui.newSessionDialog.open) return;
+        if (document.body.classList.contains('drawer-open')) {
+          event.preventDefault();
+          closeDrawer();
+        }
+        return;
+      }
+      if (event.key !== 'Tab' || !document.body.classList.contains('drawer-open')) return;
+      const focusable = Array.from(
+        ui.drawer.querySelectorAll(
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const current = document.activeElement;
+      if (event.shiftKey && (current === first || !ui.drawer.contains(current))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (current === last || !ui.drawer.contains(current))) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }
+})();

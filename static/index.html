@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Unifia is a local hub for OpenCode and dsh sessions.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Unifia">
+  <title>Unifia</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="app-bar">
+      <button class="icon-btn" id="menu-btn" type="button" aria-label="Open sessions" aria-controls="drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="app-bar__center">
+        <h1 class="app-bar__title" id="app-title">Unifia</h1>
+        <span class="badge" id="harness-badge" hidden></span>
+      </div>
+      <div class="conn" id="connection" data-state="connecting" role="status" aria-live="polite" aria-label="Connection: connecting">
+        <span class="conn__dot" aria-hidden="true"></span>
+        <span class="conn__label" id="connection-label">Connecting</span>
+      </div>
+    </header>
+
+    <main class="chat-shell">
+      <div class="chat-scroll" id="chat-scroll">
+        <div class="empty-state" id="empty-state">
+          <img class="empty-state__logo" src="/icon.svg" width="72" height="72" alt="">
+          <h2 class="empty-state__title" id="empty-title">Unifia</h2>
+          <p class="empty-state__text" id="empty-text">Your local hub for OpenCode and dsh sessions.</p>
+          <button class="btn btn--primary" id="empty-action" type="button">New session</button>
+        </div>
+        <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation"></div>
+      </div>
+      <button class="jump-latest" id="jump-latest" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14m-6-6 6 6 6-6"/></svg>
+        Latest
+      </button>
+    </main>
+
+    <footer class="composer-area">
+      <div class="permission" id="permission-banner" role="alert" hidden>
+        <div class="permission__text">
+          <strong class="permission__title" id="permission-title">Permission requested</strong>
+          <span class="permission__detail" id="permission-detail"></span>
+        </div>
+        <div class="permission__actions">
+          <button class="btn btn--ghost btn--compact" type="button" data-decision="reject">Reject</button>
+          <button class="btn btn--ghost btn--compact" type="button" data-decision="always">Always</button>
+          <button class="btn btn--primary btn--compact" type="button" data-decision="once">Allow</button>
+        </div>
+      </div>
+
+      <div class="dock" id="session-dock" hidden>
+        <div class="dock__row">
+          <button class="dock-pill" id="subagents-toggle" type="button" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>
+            <span id="subagents-label">Subagents</span>
+          </button>
+          <button class="dock-pill" id="goal-toggle" type="button" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/></svg>
+            <span>Goal</span>
+            <span class="dock-pill__dot" id="goal-dot" aria-hidden="true" hidden></span>
+          </button>
+          <button class="dock-pill" id="goal-add" type="button" hidden>+ Goal</button>
+          <span class="dock__spacer"></span>
+          <button class="dock-pill dock-pill--model" id="model-toggle" type="button" hidden>
+            <span id="model-label">Model</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5"/></svg>
+          </button>
+        </div>
+
+        <div class="dock-pop" id="goal-popover" role="dialog" aria-label="Goal" hidden>
+          <div class="goal-bar__row">
+            <span class="goal-bar__phase" id="goal-phase">active</span>
+            <span class="goal-bar__objective" id="goal-objective"></span>
+            <span class="goal-bar__rounds" id="goal-rounds"></span>
+          </div>
+          <div class="goal-bar__actions" id="goal-actions">
+            <button class="goal-btn" type="button" data-goal-action="pause">Pause</button>
+            <button class="goal-btn" type="button" data-goal-action="resume">Resume</button>
+            <button class="goal-btn" type="button" data-goal-action="complete">Done</button>
+            <button class="goal-btn" type="button" data-goal-action="edit">Edit</button>
+            <button class="goal-btn goal-btn--danger" type="button" data-goal-action="clear">Clear</button>
+          </div>
+        </div>
+
+        <div class="dock-pop dock-pop--list" id="subagents-popover" role="dialog" aria-label="Subagents" hidden>
+          <div class="dock-pop__head">
+            <span>Subagents</span>
+            <button class="dock-pop__close" id="subagents-close" type="button" aria-label="Close">✕</button>
+          </div>
+          <ul class="subagent-list" id="subagents-list"></ul>
+        </div>
+      </div>
+
+      <div class="target-bar" id="target-bar">
+        <span class="target-bar__label" id="target-label">Target</span>
+        <label class="select-chip">
+          <span class="sr-only">Harness</span>
+          <select id="composer-harness" aria-label="Harness"></select>
+        </label>
+        <label class="select-chip select-chip--project">
+          <span class="sr-only">Project</span>
+          <select id="composer-project" aria-label="Project"></select>
+        </label>
+        <button class="icon-btn icon-btn--small" id="target-new" type="button" aria-label="New session">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      <form class="composer" id="composer-form">
+        <div class="composer__field">
+          <textarea class="composer__input" id="composer-input" rows="1" placeholder="Message" aria-label="Message"></textarea>
+          <div class="composer__actions">
+            <button class="round-btn round-btn--send" id="send-btn" type="submit" aria-label="Send message" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 14-7-4.5 14L10 13l-5-1Z"/><path d="M10 13 19 5"/></svg>
+            </button>
+            <button class="round-btn round-btn--stop" id="stop-btn" type="button" aria-label="Stop response" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </footer>
+  </div>
+
+  <div class="backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+  <aside class="drawer" id="drawer" aria-label="Sessions" aria-hidden="true" inert>
+    <div class="drawer__head">
+      <div class="drawer__brand">
+        <img src="/icon.svg" width="34" height="34" alt="">
+        <span>Unifia</span>
+      </div>
+      <button class="icon-btn" id="drawer-close" type="button" aria-label="Close sessions">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <button class="btn btn--primary btn--full" id="new-session-btn" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+      New session
+    </button>
+
+    <div class="drawer__search">
+      <div class="search-field">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        <input id="session-search" type="search" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="icon-btn" id="refresh-sessions" type="button" aria-label="Refresh sessions">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </div>
+
+    <div class="filter-chips" id="harness-filters" role="group" aria-label="Filter sessions by harness">
+      <button class="chip is-active" type="button" data-harness="all" aria-pressed="true">All</button>
+      <button class="chip" type="button" data-harness="opencode" aria-pressed="false">OpenCode</button>
+      <button class="chip" type="button" data-harness="dsh" aria-pressed="false">dsh</button>
+    </div>
+
+    <div class="drawer__section-label">Sessions</div>
+    <div class="session-list" id="session-list" aria-live="polite"></div>
+  </aside>
+
+  <dialog class="sheet" id="new-session-dialog" aria-labelledby="new-session-title">
+    <form class="sheet__inner" id="new-session-form" novalidate>
+      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <h2 class="sheet__title" id="new-session-title">New session</h2>
+        <button class="icon-btn" id="new-session-close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <label class="field">
+        <span class="field__label">Harness</span>
+        <select id="new-harness"></select>
+      </label>
+      <label class="field">
+        <span class="field__label">Project</span>
+        <select id="new-project"></select>
+      </label>
+      <label class="field">
+        <span class="field__label">Title <span class="field__optional">optional</span></span>
+        <input id="new-title" type="text" maxlength="120" placeholder="Untitled session" autocomplete="off">
+      </label>
+      <p class="form-error" id="new-session-error" role="alert" hidden></p>
+      <div class="sheet__actions">
+        <button class="btn btn--ghost" id="new-session-cancel" type="button">Cancel</button>
+        <button class="btn btn--primary" id="new-session-create" type="submit">Create session</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="goal-dialog" aria-labelledby="goal-dialog-title">
+    <form class="sheet__inner" id="goal-form" novalidate>
+      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <h2 class="sheet__title" id="goal-dialog-title">Goal</h2>
+        <button class="icon-btn" id="goal-close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <label class="field">
+        <span class="field__label">Objective</span>
+        <textarea class="field__textarea" id="goal-objective-input" rows="4" placeholder="What should the agent accomplish?" maxlength="4000"></textarea>
+      </label>
+      <label class="field" id="goal-rounds-field">
+        <span class="field__label">Max rounds <span class="field__optional">optional</span></span>
+        <input id="goal-rounds-input" type="number" min="1" max="10000" inputmode="numeric" placeholder="256">
+      </label>
+      <p class="form-error" id="goal-error" role="alert" hidden></p>
+      <div class="sheet__actions">
+        <button class="btn btn--ghost" id="goal-cancel" type="button">Cancel</button>
+        <button class="btn btn--primary" id="goal-save" type="submit">Save goal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="model-dialog" aria-labelledby="model-dialog-title">
+    <div class="sheet__inner">
+      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <h2 class="sheet__title" id="model-dialog-title">Model</h2>
+        <button class="icon-btn" id="model-close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="search-field search-field--sheet">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        <input id="model-search" type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false">
+      </div>
+      <ul class="model-list" id="model-list"></ul>
+      <p class="form-error" id="model-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>
+    <div class="no-js">Unifia needs JavaScript to run. Enable it and reload.</div>
+  </noscript>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

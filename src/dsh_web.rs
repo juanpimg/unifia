@@ -1,0 +1,280 @@
+//! Client for the user's running `dsh web` host.
+//!
+//! Goals are a live-host concept: the durable state lives in the session log
+//! (read by [`crate::dsh`]), but mutating a goal requires the goal service of
+//! a running dsh host. The web profile exposes it as Remote methods
+//! (`goals/get`, `goals/create`, `goals/edit`, `goals/pause`, `goals/resume`,
+//! `goals/complete`, `goals/clear`) over `POST /api/goals/<method>`.
+//!
+//! Auth: the launch token printed at startup is exchanged once for an
+//! operator cookie via `GET /connect?token=…&interactions=none`. The token is
+//! discovered from `$DSH_HOME/dsh-web.log` (newest launch first) or provided
+//! through `UNIFIA_DSH_WEB_URL` + `UNIFIA_DSH_WEB_TOKEN`.
+
+use crate::model::GoalState;
+use anyhow::{Context, Result, anyhow, bail};
+use reqwest::header::{COOKIE, SET_COOKIE};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::sync::Mutex;
+
+pub struct DshWebClient {
+    http: reqwest::Client,
+    base: String,
+    /// Launch tokens, newest first.
+    tokens: Vec<String>,
+    cookie: Mutex<Option<String>>,
+}
+
+impl DshWebClient {
+    pub fn discover(home: &Path) -> Option<Self> {
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(3))
+            .build()
+            .ok()?;
+        let mut tokens: Vec<String> = Vec::new();
+        let mut base = match (
+            std::env::var("UNIFIA_DSH_WEB_URL"),
+            std::env::var("UNIFIA_DSH_WEB_TOKEN"),
+        ) {
+            (Ok(url), Ok(token)) => {
+                tokens.push(token);
+                url.trim_end_matches('/').to_string()
+            }
+            _ => {
+                let log = std::fs::read_to_string(home.join("dsh-web.log")).ok()?;
+                let mut launches: Vec<(String, String)> = Vec::new();
+                for line in log.lines() {
+                    if let Some((url, token)) = find_launch(line) {
+                        launches.push((url, token));
+                    }
+                }
+                let (last_base, _) = launches.last()?.clone();
+                for (url, token) in launches.iter().rev() {
+                    if *url == last_base && !tokens.contains(token) {
+                        tokens.push(token.clone());
+                    }
+                }
+                last_base
+            }
+        };
+        base = base.trim_end_matches('/').to_string();
+        if tokens.is_empty() {
+            return None;
+        }
+        Some(Self {
+            http,
+            base,
+            tokens,
+            cookie: Mutex::new(None),
+        })
+    }
+
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// Current goal of a session on the live host.
+    pub async fn get(&self, session_id: &str) -> Result<Option<GoalState>> {
+        let view = self.call("goals/get", json!({ "agentId": session_id })).await?;
+        Ok(GoalState::from_live(&view))
+    }
+
+    pub async fn create(
+        &self,
+        session_id: &str,
+        objective: &str,
+        max_rounds: Option<u64>,
+    ) -> Result<()> {
+        let mut request = json!({ "objective": objective });
+        if let Some(max) = max_rounds {
+            request["maxGoalRounds"] = json!(max);
+        }
+        self.call("goals/create", json!({ "agentId": session_id, "request": request }))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn edit(&self, session_id: &str, objective: &str) -> Result<()> {
+        let goal_ref = self.current_ref(session_id).await?;
+        self.call(
+            "goals/edit",
+            json!({ "agentId": session_id, "ref": goal_ref, "request": { "objective": objective } }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// pause | resume | complete | clear all act on the current revision.
+    pub async fn transition(&self, session_id: &str, action: &str) -> Result<()> {
+        let method = match action {
+            "pause" => "goals/pause",
+            "resume" => "goals/resume",
+            "complete" => "goals/complete",
+            "clear" => "goals/clear",
+            other => bail!("unknown goal action '{other}'"),
+        };
+        let goal_ref = self.current_ref(session_id).await?;
+        self.call(method, json!({ "agentId": session_id, "ref": goal_ref }))
+            .await?;
+        Ok(())
+    }
+
+    /// Provider-grouped routable models, the deployment default and any
+    /// provider failures.
+    pub async fn model_catalog(&self) -> Result<Value> {
+        self.call("session/modelCatalog", json!({})).await
+    }
+
+    /// Switch one session's model on the live host.
+    pub async fn select_model(
+        &self,
+        session_id: &str,
+        provider: &str,
+        model: &str,
+        effort: Option<&str>,
+    ) -> Result<()> {
+        let mut request = json!({
+            "sessionId": session_id,
+            "provider": provider,
+            "model": model,
+        });
+        if let Some(effort) = effort {
+            request["reasoningEffort"] = json!(effort);
+        }
+        self.call("session/selectModel", json!({ "request": request }))
+            .await?;
+        Ok(())
+    }
+
+    /// Compare-and-set reference of the current goal.
+    async fn current_ref(&self, session_id: &str) -> Result<Value> {
+        let view = self.call("goals/get", json!({ "agentId": session_id })).await?;
+        if !view.is_object() {
+            bail!("no current goal");
+        }
+        Ok(json!({ "id": view["id"], "revision": view["revision"] }))
+    }
+
+    /// One Remote unary call, retrying once with a fresh cookie on 401.
+    async fn call(&self, method: &str, args: Value) -> Result<Value> {
+        let mut cookie = self.cookie().await?;
+        for attempt in 0..2 {
+            let body = json!({
+                "type": "client-request",
+                "rpcId": uuid::Uuid::new_v4().to_string(),
+                "method": method,
+                "payload": { "args": args },
+            });
+            let response = self
+                .http
+                .post(format!("{}/api/{method}", self.base))
+                .header(COOKIE, &cookie)
+                .header("content-type", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .with_context(|| format!("calling dsh web {method}"))?;
+            if response.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                *self.cookie.lock().expect("cookie poisoned") = None;
+                cookie = self.cookie().await?;
+                continue;
+            }
+            let status = response.status();
+            let value: Value = response
+                .json()
+                .await
+                .with_context(|| format!("parsing dsh web {method} response"))?;
+            if !status.is_success() {
+                bail!("dsh web {method} -> {status}");
+            }
+            let result = &value["result"];
+            if result["ok"].as_bool() != Some(true) {
+                let message = result["error"]["message"]
+                    .as_str()
+                    .unwrap_or("dsh rejected the request");
+                let code = result["error"]["code"].as_str().unwrap_or("error");
+                bail!("{message} ({code})");
+            }
+            return Ok(result["value"].clone());
+        }
+        Err(anyhow!("dsh web authentication failed"))
+    }
+
+    /// Operator cookie, exchanged from the launch token once.
+    async fn cookie(&self) -> Result<String> {
+        if let Some(cookie) = self.cookie.lock().expect("cookie poisoned").clone() {
+            return Ok(cookie);
+        }
+        for token in &self.tokens {
+            let response = self
+                .http
+                .get(format!("{}/connect", self.base))
+                .query(&[("token", token.as_str()), ("interactions", "none")])
+                .send()
+                .await
+                .context("connecting to dsh web")?;
+            if !response.status().is_redirection() {
+                continue;
+            }
+            for header in response.headers().get_all(SET_COOKIE).iter() {
+                if let Some(cookie) = header
+                    .to_str()
+                    .ok()
+                    .and_then(|text| text.split(';').next())
+                    .filter(|pair| pair.starts_with("dsh-auth-"))
+                {
+                    let cookie = cookie.to_string();
+                    *self.cookie.lock().expect("cookie poisoned") = Some(cookie.clone());
+                    return Ok(cookie);
+                }
+            }
+        }
+        bail!("could not authenticate to dsh web (no valid launch token)")
+    }
+}
+
+/// Extract `(base_url, token)` from a `dsh web: http://host:port/?token=…` line.
+fn find_launch(line: &str) -> Option<(String, String)> {
+    let start = line.find("http://").or_else(|| line.find("https://"))?;
+    let url = line[start..].split_whitespace().next()?;
+    let (base, rest) = url.split_once("?token=")?;
+    let token = rest.split('&').next()?;
+    if base.is_empty() || token.is_empty() {
+        return None;
+    }
+    Some((base.trim_end_matches('/').to_string(), token.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_launch_lines() {
+        let (base, token) =
+            find_launch("dsh web: http://100.91.197.78:3080/?token=abc-DEF_123").unwrap();
+        assert_eq!(base, "http://100.91.197.78:3080");
+        assert_eq!(token, "abc-DEF_123");
+        assert!(find_launch("dsh web: listening on 100.91.197.78 over plain HTTP").is_none());
+    }
+
+    #[test]
+    fn prefers_the_newest_launch_token() {
+        // Discovery ordering is exercised through the log parser's use of
+        // `launches.last()`; verify the reverse iteration semantics here.
+        let launches = vec![
+            ("http://h:1".to_string(), "old".to_string()),
+            ("http://h:1".to_string(), "new".to_string()),
+        ];
+        let (last_base, _) = launches.last().unwrap().clone();
+        let tokens: Vec<&String> = launches
+            .iter()
+            .rev()
+            .filter(|(url, _)| *url == last_base)
+            .map(|(_, token)| token)
+            .collect();
+        assert_eq!(tokens, vec!["new", "old"]);
+    }
+}

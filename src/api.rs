@@ -1,0 +1,865 @@
+//! HTTP API and embedded frontend for the Unifia hub.
+
+use crate::config::Config;
+use crate::dsh::{DshReader, DshRunner};
+use crate::events::EventBus;
+use crate::model::{Harness, HubEvent, ModelCatalog, ModelOption, ModelSelection, SessionSummary};
+use crate::opencode::OpenCodeClient;
+use anyhow::anyhow;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub struct AppState {
+    pub config: Config,
+    pub opencode: Option<Arc<OpenCodeClient>>,
+    pub dsh: Arc<DshReader>,
+    pub runner: Arc<DshRunner>,
+    pub dsh_web: Option<Arc<crate::dsh_web::DshWebClient>>,
+    pub bus: Arc<EventBus>,
+    pub drafts: Mutex<HashMap<String, SessionSummary>>,
+    pub dsh_version: Option<String>,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+pub struct AppError {
+    status: StatusCode,
+    message: String,
+}
+
+impl AppError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
+    }
+
+    fn unavailable(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, message)
+    }
+}
+
+impl From<anyhow::Error> for AppError {
+    fn from(err: anyhow::Error) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}"))
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({ "error": self.message }))).into_response()
+    }
+}
+
+pub fn router(state: Arc<AppState>) -> Router {
+    let api = Router::new()
+        .route("/status", get(status))
+        .route("/projects", get(projects))
+        .route("/sessions", get(list_sessions).post(create_session))
+        .route("/sessions/{harness}/{id}", get(session_detail))
+        .route("/sessions/{harness}/{id}/message", post(send_message))
+        .route(
+            "/sessions/{harness}/{id}/goal",
+            get(get_goal).post(set_goal),
+        )
+        .route("/sessions/{harness}/{id}/subagents", get(subagents))
+        .route("/sessions/{harness}/{id}/models", get(list_models))
+        .route("/sessions/{harness}/{id}/model", post(switch_model))
+        .route("/sessions/{harness}/{id}/abort", post(abort_session))
+        .route(
+            "/sessions/{harness}/{id}/permission/{request_id}",
+            post(reply_permission),
+        )
+        .route("/events", get(events));
+
+    let protected = Router::new()
+        .nest("/api", api)
+        .route("/", get(index))
+        .route("/app.css", get(css))
+        .route("/app.js", get(js))
+        .route("/manifest.webmanifest", get(manifest))
+        .route("/icon.svg", get(icon))
+        .layer(middleware::from_fn_with_state(state.clone(), auth))
+        .fallback(fallback);
+
+    protected.with_state(state)
+}
+
+async fn fallback() -> Response {
+    // Single-page app: unknown paths serve the shell.
+    index().await.into_response()
+}
+
+async fn auth(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    let Some(token) = state.config.access_token.clone() else {
+        return next.run(req).await;
+    };
+    let cookie_header = req
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let query = req.uri().query().unwrap_or_default().to_string();
+    let cookie_token = format!("unifia_token={token}");
+    let query_token = format!("token={token}");
+    let has_cookie = cookie_header
+        .split(';')
+        .any(|part| part.trim() == cookie_token);
+    let has_query = query.split('&').any(|pair| pair == query_token);
+    if !has_cookie && !has_query {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "Unauthorized: append ?token=<UNIFIA_TOKEN> to the URL",
+        )
+            .into_response();
+    }
+    let mut response = next.run(req).await;
+    if has_query && !has_cookie
+        && let Ok(value) = HeaderValue::from_str(&format!(
+            "unifia_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+        )) {
+            response.headers_mut().append(header::SET_COOKIE, value);
+        }
+    response
+}
+
+async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let opencode = match &state.opencode {
+        Some(client) => json!({
+            "available": true,
+            "version": client.version(),
+            "url": client.url(),
+            "managed": client.managed(),
+        }),
+        None => json!({ "available": false, "version": null, "url": null, "managed": false }),
+    };
+    let dsh = json!({
+        "available": state.dsh.home().exists(),
+        "version": state.dsh_version,
+        "home": state.dsh.home(),
+    });
+    Json(json!({
+        "opencode": opencode,
+        "dsh": dsh,
+        "defaultProject": state.config.default_project,
+    }))
+}
+
+async fn projects(State(state): State<Arc<AppState>>) -> Result<Json<Value>, AppError> {
+    let opencode_sessions = match &state.opencode {
+        Some(client) => client.list_sessions().await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let dsh_sessions = state.dsh.list().await.unwrap_or_default();
+    let mut map: BTreeMap<String, (usize, usize, i64)> = BTreeMap::new();
+    for session in opencode_sessions.iter().chain(dsh_sessions.iter()) {
+        if session.project.is_empty() {
+            continue;
+        }
+        let entry = map.entry(session.project.clone()).or_default();
+        if session.harness == "opencode" {
+            entry.0 += 1;
+        } else {
+            entry.1 += 1;
+        }
+        entry.2 = entry.2.max(session.updated_at);
+    }
+    map.entry(state.config.default_project.clone()).or_default();
+    let projects: Vec<Value> = map
+        .into_iter()
+        .map(|(path, (opencode, dsh, last))| {
+            json!({
+                "path": path,
+                "name": std::path::Path::new(&path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&path),
+                "counts": { "opencode": opencode, "dsh": dsh },
+                "lastActivity": last,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "projects": projects })))
+}
+
+#[derive(Deserialize)]
+struct SessionListQuery {
+    harness: Option<String>,
+    project: Option<String>,
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_sessions(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<SessionListQuery>,
+) -> Result<Json<Value>, AppError> {
+    let opencode_fut = async {
+        match &state.opencode {
+            Some(client) => client.list_sessions().await.unwrap_or_default(),
+            None => Vec::new(),
+        }
+    };
+    let (mut opencode_sessions, dsh_sessions) = tokio::join!(opencode_fut, state.dsh.list());
+    let dsh_sessions = dsh_sessions.unwrap_or_default();
+    let running = state.runner.running_ids();
+    for session in dsh_sessions.iter().map(|s| {
+        let mut s = s.clone();
+        s.running = s.running || running.contains(&s.id);
+        s
+    }) {
+        opencode_sessions.push(session);
+    }
+    {
+        let drafts = state.drafts.lock().expect("drafts poisoned");
+        for draft in drafts.values() {
+            let mut draft = draft.clone();
+            draft.running = state.runner.is_running(&draft.id);
+            opencode_sessions.push(draft);
+        }
+    }
+    let harness = query.harness.as_deref().unwrap_or("all");
+    let search = query.q.as_deref().unwrap_or_default().to_lowercase();
+    let mut sessions: Vec<SessionSummary> = opencode_sessions
+        .into_iter()
+        .filter(|s| harness == "all" || s.harness == harness)
+        .filter(|s| {
+            query
+                .project
+                .as_deref()
+                .map(|p| s.project == p)
+                .unwrap_or(true)
+        })
+        .filter(|s| {
+            search.is_empty()
+                || s.title.to_lowercase().contains(&search)
+                || s.project.to_lowercase().contains(&search)
+        })
+        .collect();
+    sessions.sort_by_key(|s| (!s.running, std::cmp::Reverse(s.updated_at)));
+    sessions.truncate(query.limit.unwrap_or(200));
+    Ok(Json(json!({ "sessions": sessions })))
+}
+
+async fn session_detail(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    match harness {
+        Harness::Opencode => {
+            let client = state
+                .opencode
+                .as_ref()
+                .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+            let session = client.session(&id).await?;
+            let messages = client.session_messages(&id, &session.project).await?;
+            Ok(Json(json!({ "session": session, "messages": messages })))
+        }
+        Harness::Dsh => match state.dsh.detail(&id).await? {
+            Some(detail) => Ok(Json(json!(detail))),
+            None => Err(AppError::not_found(format!("unknown dsh session '{id}'"))),
+        },
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateSessionBody {
+    harness: String,
+    project: String,
+    title: Option<String>,
+}
+
+async fn create_session(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<CreateSessionBody>,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    let harness = Harness::parse(&body.harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{}'", body.harness)))?;
+    match harness {
+        Harness::Opencode => {
+            let client = state
+                .opencode
+                .as_ref()
+                .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+            let title = body.title.unwrap_or_else(|| "New session".to_string());
+            let session = client.create_session(&body.project, &title).await?;
+            Ok((StatusCode::CREATED, Json(json!({ "session": session }))))
+        }
+        Harness::Dsh => {
+            let now = now_ms();
+            let id = format!("draft-{}", uuid::Uuid::new_v4());
+            let session = SessionSummary {
+                id: id.clone(),
+                harness: "dsh",
+                project: body.project,
+                title: body.title.unwrap_or_else(|| "New session".to_string()),
+                created_at: now,
+                updated_at: now,
+                running: false,
+                draft: true,
+            };
+            state
+                .drafts
+                .lock()
+                .expect("drafts poisoned")
+                .insert(id, session.clone());
+            Ok((StatusCode::CREATED, Json(json!({ "session": session }))))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct MessageBody {
+    text: String,
+}
+
+async fn send_message(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Json(body): Json<MessageBody>,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if body.text.trim().is_empty() {
+        return Err(AppError::bad_request("message text is empty"));
+    }
+    match harness {
+        Harness::Opencode => {
+            let client = state
+                .opencode
+                .as_ref()
+                .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+            let session = client.session(&id).await?;
+            client.prompt(&id, &session.project, &body.text).await?;
+        }
+        Harness::Dsh => {
+            let draft = state
+                .drafts
+                .lock()
+                .expect("drafts poisoned")
+                .remove(&id);
+            match draft {
+                Some(draft) => {
+                    state.runner.start(
+                        state.bus.clone(),
+                        None,
+                        Some(id.clone()),
+                        draft.project,
+                        body.text,
+                    )?;
+                }
+                None => {
+                    let project = state
+                        .dsh
+                        .list()
+                        .await
+                        .unwrap_or_default()
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.project.clone())
+                        .unwrap_or_else(|| state.config.default_project.clone());
+                    state
+                        .runner
+                        .start(state.bus.clone(), Some(id.clone()), None, project, body.text)?;
+                }
+            }
+        }
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoalBody {
+    action: String,
+    objective: Option<String>,
+    max_goal_rounds: Option<u64>,
+}
+
+/// Reshape the OpenCode goal into the same fields the UI uses for dsh.
+fn normalize_opencode_goal(value: Option<Value>) -> Option<Value> {
+    let v = value?;
+    let status = v["status"].as_str().unwrap_or("active");
+    Some(json!({
+        "id": v["id"],
+        "revision": 0,
+        "objective": v["objective"],
+        "phase": status,
+        "maxGoalRounds": v["maxRounds"],
+        "roundsStarted": v["rounds"],
+        "createdAt": 0,
+        "updatedAt": v["updatedAt"],
+        "activation": if status == "active" { "armed" } else { "disarmed" },
+    }))
+}
+
+async fn get_goal(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness == Harness::Opencode {
+        let client = state
+            .opencode
+            .as_ref()
+            .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+        let goal = normalize_opencode_goal(client.goal(&id).await?);
+        return Ok(Json(json!({ "goal": goal, "live": true })));
+    }
+    let mut goal = state.dsh.goal(&id).await?;
+    let mut live = false;
+    let mut detail = None;
+    match &state.dsh_web {
+        Some(web) => match web.get(&id).await {
+            Ok(view) => {
+                live = true;
+                goal = view;
+            }
+            Err(err) => detail = Some(format!("{err:#}")),
+        },
+        None => detail = Some("dsh web is not running; the goal is read-only".to_string()),
+    }
+    Ok(Json(json!({ "goal": goal, "live": live, "detail": detail })))
+}
+
+async fn set_goal(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Json(body): Json<GoalBody>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    let objective = body
+        .objective
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    if harness == Harness::Opencode {
+        let client = state
+            .opencode
+            .as_ref()
+            .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+        let text = match body.action.as_str() {
+            "create" | "edit" => objective
+                .ok_or_else(|| AppError::bad_request("objective is required"))?
+                .to_string(),
+            "pause" => "pause".to_string(),
+            "resume" => "resume".to_string(),
+            "clear" => "clear".to_string(),
+            "complete" => {
+                return Err(AppError::bad_request(
+                    "OpenCode completes goals automatically when the reviewer decides",
+                ));
+            }
+            other => {
+                return Err(AppError::bad_request(format!(
+                    "unknown goal action '{other}'"
+                )));
+            }
+        };
+        client.goal_command(&id, &text).await?;
+        // The command applies asynchronously; poll briefly for the new state.
+        let mut goal = None;
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            goal = normalize_opencode_goal(client.goal(&id).await?);
+            let settled = match body.action.as_str() {
+                "create" | "edit" => goal
+                    .as_ref()
+                    .map(|g| g["objective"].as_str() == objective)
+                    .unwrap_or(false),
+                "pause" => goal.as_ref().map(|g| g["phase"] == "paused").unwrap_or(false),
+                "resume" => goal.as_ref().map(|g| g["phase"] == "active").unwrap_or(false),
+                "clear" => goal.is_none(),
+                _ => true,
+            };
+            if settled {
+                break;
+            }
+        }
+        return Ok(Json(json!({ "goal": goal, "live": true })));
+    }
+    let web = state.dsh_web.as_ref().ok_or_else(|| {
+        AppError::unavailable("dsh web is not running; start it to change goals")
+    })?;
+    match body.action.as_str() {
+        "create" => {
+            let objective =
+                objective.ok_or_else(|| AppError::bad_request("objective is required"))?;
+            web.create(&id, objective, body.max_goal_rounds).await?
+        }
+        "edit" => {
+            let objective =
+                objective.ok_or_else(|| AppError::bad_request("objective is required"))?;
+            web.edit(&id, objective).await?
+        }
+        "pause" | "resume" | "complete" | "clear" => web.transition(&id, &body.action).await?,
+        other => {
+            return Err(AppError::bad_request(format!(
+                "unknown goal action '{other}'"
+            )));
+        }
+    }
+    let goal = web.get(&id).await.ok().flatten();
+    Ok(Json(json!({ "goal": goal, "live": true })))
+}
+
+async fn subagents(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    let items = match harness {
+        Harness::Opencode => match &state.opencode {
+            Some(client) => client.children(&id).await?,
+            None => Vec::new(),
+        },
+        Harness::Dsh => state.dsh.children(&id).await?,
+    };
+    Ok(Json(json!({ "subagents": items })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelBody {
+    id: String,
+    provider: String,
+    variant: Option<String>,
+    effort: Option<String>,
+}
+
+fn selection(provider: &Value, model: &Value) -> Option<ModelSelection> {
+    let provider = provider.as_str()?;
+    let id = model.as_str()?;
+    Some(ModelSelection {
+        id: id.to_string(),
+        provider: provider.to_string(),
+        name: None,
+        effort: None,
+    })
+}
+
+async fn list_models(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness == Harness::Opencode {
+        let client = state
+            .opencode
+            .as_ref()
+            .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+        let catalog = client.models().await?;
+        let default = client
+            .default_model()
+            .await
+            .unwrap_or(Value::Null);
+        let mut current = client.session_model(&id).await.unwrap_or(Value::Null);
+        if current.is_null() {
+            // Sessions that never picked a model follow the deployment default.
+            current = default.clone();
+        }
+        let models: Vec<ModelOption> = catalog
+            .iter()
+            .filter_map(|m| {
+                Some(ModelOption {
+                    id: m["id"].as_str()?.to_string(),
+                    provider: m["providerID"].as_str()?.to_string(),
+                    name: m["name"]
+                        .as_str()
+                        .or_else(|| m["modelID"].as_str())
+                        .unwrap_or("model")
+                        .to_string(),
+                    provider_name: None,
+                    efforts: Vec::new(),
+                })
+            })
+            .collect();
+        let current = if current.is_null() {
+            None
+        } else {
+            let model_id = current["id"].as_str().unwrap_or_default();
+            let provider = current["providerID"].as_str().unwrap_or_default();
+            Some(ModelSelection {
+                id: model_id.to_string(),
+                provider: provider.to_string(),
+                name: models
+                    .iter()
+                    .find(|m| m.id == model_id && m.provider == provider)
+                    .map(|m| m.name.clone()),
+                effort: current["variant"].as_str().map(str::to_string),
+            })
+        };
+        let catalog = ModelCatalog {
+            current,
+            default: if default.is_null() {
+                None
+            } else {
+                let model_id = default["id"].as_str().unwrap_or_default();
+                let provider = default["providerID"].as_str().unwrap_or_default();
+                Some(ModelSelection {
+                    id: model_id.to_string(),
+                    provider: provider.to_string(),
+                    name: models
+                        .iter()
+                        .find(|m| m.id == model_id && m.provider == provider)
+                        .map(|m| m.name.clone()),
+                    effort: None,
+                })
+            },
+            models,
+            live: true,
+            detail: None,
+        };
+        return Ok(Json(json!(catalog)));
+    }
+
+    let meta = state.dsh.meta(&id).await?;
+    let current = meta.model.as_ref().map(|m| ModelSelection {
+        id: m["model"].as_str().unwrap_or_default().to_string(),
+        provider: m["provider"].as_str().unwrap_or_default().to_string(),
+        name: None,
+        effort: m["reasoningEffort"].as_str().map(str::to_string),
+    });
+    let mut catalog = ModelCatalog {
+        current,
+        default: None,
+        models: Vec::new(),
+        live: false,
+        detail: None,
+    };
+    match &state.dsh_web {
+        Some(web) => match web.model_catalog().await {
+            Ok(value) => {
+                catalog.live = true;
+                catalog.default = selection(&value["default"]["provider"], &value["default"]["model"]);
+                for group in value["groups"].as_array().into_iter().flatten() {
+                    let provider = group["id"].as_str().unwrap_or_default().to_string();
+                    let provider_name = group["name"].as_str().map(str::to_string);
+                    for model in group["models"].as_array().into_iter().flatten() {
+                        catalog.models.push(ModelOption {
+                            id: model["id"].as_str().unwrap_or_default().to_string(),
+                            provider: provider.clone(),
+                            name: model["name"].as_str().unwrap_or_default().to_string(),
+                            provider_name: provider_name.clone(),
+                            efforts: model["reasoning"]["efforts"]
+                                .as_array()
+                                .map(|efforts| {
+                                    efforts
+                                        .iter()
+                                        .filter_map(|e| e["id"].as_str().map(str::to_string))
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                        });
+                    }
+                }
+            }
+            Err(err) => catalog.detail = Some(format!("{err:#}")),
+        },
+        None => {
+            catalog.detail = Some("dsh web is not running; models are read-only".to_string())
+        }
+    }
+    Ok(Json(json!(catalog)))
+}
+
+async fn switch_model(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Json(body): Json<ModelBody>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness == Harness::Opencode {
+        let client = state
+            .opencode
+            .as_ref()
+            .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+        let mut model = json!({ "id": body.id, "providerID": body.provider });
+        if let Some(variant) = body.variant {
+            model["variant"] = json!(variant);
+        }
+        client.set_model(&id, model).await?;
+        return Ok(Json(json!({ "ok": true })));
+    }
+    let web = state.dsh_web.as_ref().ok_or_else(|| {
+        AppError::unavailable("dsh web is not running; cannot change the model")
+    })?;
+    web.select_model(&id, &body.provider, &body.id, body.effort.as_deref())
+        .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn abort_session(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    match harness {
+        Harness::Opencode => {
+            let client = state
+                .opencode
+                .as_ref()
+                .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+            let session = client.session(&id).await?;
+            client.interrupt(&id, &session.project).await?;
+            Ok(Json(json!({ "ok": true })))
+        }
+        Harness::Dsh => {
+            let ok = state.runner.abort(&id).await;
+            if ok {
+                state.bus.publish(HubEvent::SessionStatus {
+                    harness: "dsh".to_string(),
+                    session_id: id,
+                    status: "idle".to_string(),
+                    detail: Some("aborted".to_string()),
+                });
+            }
+            Ok(Json(json!({ "ok": ok })))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct PermissionReplyBody {
+    decision: String,
+}
+
+async fn reply_permission(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id, request_id)): Path<(String, String, String)>,
+    Json(body): Json<PermissionReplyBody>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness != Harness::Opencode {
+        return Err(AppError::bad_request(
+            "permission replies are only supported for OpenCode",
+        ));
+    }
+    if !["once", "always", "reject"].contains(&body.decision.as_str()) {
+        return Err(AppError::bad_request("decision must be once, always or reject"));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    client
+        .reply_permission(&id, &request_id, &body.decision)
+        .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn events(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    let last_seq = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let mut rx = state.bus.subscribe();
+    let replay = state.bus.replay_after(last_seq);
+    let mut last_sent = last_seq;
+    let stream = async_stream::stream! {
+        yield Ok(Event::default().data(serde_json::to_string(&HubEvent::Hello).unwrap_or_default()));
+        for event in replay {
+            last_sent = event.seq;
+            if let Ok(data) = serde_json::to_string(&event.event) {
+                yield Ok(Event::default().id(event.seq.to_string()).data(data));
+            }
+        }
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    if event.seq <= last_sent {
+                        continue;
+                    }
+                    last_sent = event.seq;
+                    if let Ok(data) = serde_json::to_string(&event.event) {
+                        yield Ok(Event::default().id(event.seq.to_string()).data(data));
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("keep-alive"),
+    )
+}
+
+async fn index() -> Html<&'static str> {
+    Html(include_str!("../static/index.html"))
+}
+
+async fn css() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../static/app.css"),
+    )
+}
+
+async fn js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../static/app.js"),
+    )
+}
+
+async fn manifest() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/manifest+json")],
+        include_str!("../static/manifest.webmanifest"),
+    )
+}
+
+async fn icon() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/svg+xml")],
+        include_str!("../static/icon.svg"),
+    )
+}
+
+/// Small helper used by main to keep the OpenCode error message type simple.
+#[allow(dead_code)]
+pub fn anyhow_error(message: impl Into<String>) -> anyhow::Error {
+    anyhow!(message.into())
+}

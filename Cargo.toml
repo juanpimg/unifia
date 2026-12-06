@@ -1,0 +1,33 @@
+[package]
+name = "unifia"
+version = "0.1.0"
+edition = "2024"
+description = "Unified local web hub for OpenCode and DeepSeek Harness sessions"
+license = "MIT"
+
+[[bin]]
+name = "unifia"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+async-stream = "0.3"
+axum = "0.8"
+bytes = "1"
+futures = "0.3"
+rand = "0.8"
+qrcodegen = "1.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+zstd = "0.13"
+
+[profile.release]
+lto = "thin"
+strip = true

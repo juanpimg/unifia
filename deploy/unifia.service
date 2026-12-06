@@ -1,0 +1,19 @@
+[Unit]
+Description=Unifia - unified local web hub for OpenCode and dsh sessions
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Escritorio/Proyectos/UNIFIA
+ExecStart=%h/Escritorio/Proyectos/UNIFIA/target/release/unifia
+Environment=UNIFIA_PORT=3000
+# Environment=UNIFIA_TOKEN=change-me
+Restart=on-failure
+RestartSec=3
+# OpenCode/dsh child processes need the user's full environment.
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target
