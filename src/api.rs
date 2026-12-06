@@ -95,7 +95,8 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/sessions/{harness}/{id}/permission/{request_id}",
             post(reply_permission),
         )
-        .route("/events", get(events));
+        .route("/events", get(events))
+        .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024));
 
     let protected = Router::new()
         .nest("/api", api)
@@ -337,8 +338,55 @@ async fn create_session(
 }
 
 #[derive(Deserialize)]
+struct ImageAttachment {
+    #[serde(default)]
+    name: Option<String>,
+    mime: String,
+    /// Base64 payload (without the `data:` prefix).
+    data: String,
+}
+
+#[derive(Deserialize)]
 struct MessageBody {
     text: String,
+    #[serde(default)]
+    images: Vec<ImageAttachment>,
+}
+
+/// Largest single image and total payload accepted by the hub.
+const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
+
+fn image_files(images: &[ImageAttachment]) -> Result<Vec<Value>, AppError> {
+    let mut files = Vec::new();
+    let mut total = 0usize;
+    for (index, image) in images.iter().enumerate() {
+        if !image.mime.starts_with("image/") {
+            return Err(AppError::bad_request(format!(
+                "attachment {} is not an image ({})",
+                index + 1,
+                image.mime
+            )));
+        }
+        if image.data.is_empty() {
+            return Err(AppError::bad_request(format!(
+                "attachment {} has no data",
+                index + 1
+            )));
+        }
+        let size = image.data.len() * 3 / 4;
+        total += size;
+        if size > MAX_IMAGE_BYTES || total > MAX_IMAGE_BYTES * 2 {
+            return Err(AppError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("attachment {} is too large", index + 1),
+            ));
+        }
+        files.push(json!({
+            "uri": format!("data:{};base64,{}", image.mime, image.data),
+            "name": image.name.clone().unwrap_or_else(|| format!("image-{}", index + 1)),
+        }));
+    }
+    Ok(files)
 }
 
 async fn send_message(
@@ -348,9 +396,10 @@ async fn send_message(
 ) -> Result<(StatusCode, Json<Value>), AppError> {
     let harness = Harness::parse(&harness)
         .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
-    if body.text.trim().is_empty() {
+    if body.text.trim().is_empty() && body.images.is_empty() {
         return Err(AppError::bad_request("message text is empty"));
     }
+    let files = image_files(&body.images)?;
     match harness {
         Harness::Opencode => {
             let client = state
@@ -358,9 +407,14 @@ async fn send_message(
                 .as_ref()
                 .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
             let session = client.session(&id).await?;
-            client.prompt(&id, &session.project, &body.text).await?;
+            client.prompt(&id, &session.project, &body.text, files).await?;
         }
         Harness::Dsh => {
+            if !files.is_empty() {
+                return Err(AppError::bad_request(
+                    "image attachments are only supported for OpenCode sessions",
+                ));
+            }
             let draft = state
                 .drafts
                 .lock()

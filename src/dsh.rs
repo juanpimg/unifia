@@ -867,6 +867,7 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
                             input: None,
                             output: if output.is_empty() { None } else { Some(output) },
                             metadata,
+                            files: Vec::new(),
                         }],
                     }),
                 }
@@ -980,15 +981,23 @@ fn content_parts(content: &Value) -> Vec<Part> {
                     input,
                     output: None,
                     metadata: None,
+                    files: Vec::new(),
                 });
             }
             Some("file") | Some("image") => {
-                if let Some(path) = block["path"].as_str().or_else(|| block["url"].as_str()) {
-                    parts.push(Part::File {
-                        path: path.to_string(),
-                        text: block["text"].as_str().unwrap_or_default().to_string(),
-                    });
-                }
+                let url = block["url"].as_str();
+                let data_uri = url.filter(|u| u.starts_with("data:")).map(str::to_string);
+                let path = block["path"]
+                    .as_str()
+                    .or_else(|| block["name"].as_str())
+                    .or_else(|| if data_uri.is_some() { None } else { url })
+                    .unwrap_or("attachment");
+                parts.push(Part::File {
+                    path: path.to_string(),
+                    text: block["text"].as_str().unwrap_or_default().to_string(),
+                    mime: block["mime"].as_str().map(str::to_string),
+                    data_uri,
+                });
             }
             _ => {}
         }

@@ -52,6 +52,7 @@
     aborting: false,
     creatingNew: false,
     permission: null,
+    attachments: [],
     goal: { goal: null, live: false, detail: null },
     goalDialogMode: 'create',
     subagents: [],
@@ -262,6 +263,9 @@
     ui.targetNew = document.getElementById('target-new');
     ui.composerForm = document.getElementById('composer-form');
     ui.composerInput = document.getElementById('composer-input');
+    ui.attachBtn = document.getElementById('attach-btn');
+    ui.attachInput = document.getElementById('attach-input');
+    ui.attachments = document.getElementById('composer-attachments');
     ui.sendBtn = document.getElementById('send-btn');
     ui.stopBtn = document.getElementById('stop-btn');
     ui.drawerBackdrop = document.getElementById('drawer-backdrop');
@@ -805,6 +809,8 @@
     store.autoScroll = true;
     store.permission = null;
     renderPermissionBanner();
+    store.attachments = [];
+    renderAttachments();
     resetDock();
     renderDock();
     loadGoal();
@@ -880,6 +886,72 @@
     input.style.overflowY = input.scrollHeight > max ? 'auto' : 'hidden';
   }
 
+  const MAX_ATTACHMENTS = 6;
+  const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024;
+
+  function readFileAsDataUri(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Could not read the file'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addAttachments(files) {
+    for (const file of files) {
+      if (store.attachments.length >= MAX_ATTACHMENTS) {
+        showToast(`Up to ${MAX_ATTACHMENTS} images per message.`, 'error');
+        break;
+      }
+      if (!file.type.startsWith('image/')) {
+        showToast(`${file.name || 'The file'} is not an image.`, 'error');
+        continue;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        showToast(`${file.name || 'The image'} is larger than 12 MB.`, 'error');
+        continue;
+      }
+      try {
+        const dataUri = await readFileAsDataUri(file);
+        store.attachments.push({
+          name: file.name || 'image',
+          mime: file.type,
+          data: dataUri.split(',')[1] || '',
+          dataUri,
+        });
+      } catch (error) {
+        showToast(error.message, 'error');
+      }
+    }
+    renderAttachments();
+  }
+
+  function renderAttachments() {
+    ui.attachments.replaceChildren();
+    ui.attachments.hidden = store.attachments.length === 0;
+    store.attachments.forEach((attachment, index) => {
+      ui.attachments.append(
+        h(
+          'div',
+          { class: 'attachment' },
+          h('img', { src: attachment.dataUri, alt: attachment.name }),
+          h(
+            'button',
+            {
+              class: 'attachment__remove',
+              type: 'button',
+              'aria-label': `Remove ${attachment.name}`,
+              dataset: { removeAttachment: String(index) },
+            },
+            '✕'
+          )
+        )
+      );
+    });
+    renderComposer();
+  }
+
   function renderComposer() {
     const active = store.active;
     if (active) {
@@ -906,7 +978,7 @@
     ui.targetLabel.textContent = active ? 'Target' : 'New';
     ui.composerProject.title = active ? active.project || '' : store.target.project || '';
 
-    const empty = !ui.composerInput.value.trim();
+    const empty = !ui.composerInput.value.trim() && store.attachments.length === 0;
     const streaming = isStreaming();
     ui.sendBtn.disabled = empty || streaming || store.sending;
     ui.sendBtn.setAttribute('aria-label', active ? 'Send message' : 'Create session and send message');
@@ -1276,7 +1348,8 @@
     if (event) event.preventDefault();
     if (store.sending) return;
     const text = ui.composerInput.value.trim();
-    if (!text || isStreaming()) return;
+    const attachments = store.attachments.slice();
+    if ((!text && attachments.length === 0) || isStreaming()) return;
 
     const previousText = ui.composerInput.value;
     store.sending = true;
@@ -1313,11 +1386,24 @@
       const active = store.active;
       if (!active) return;
       const activeKey = sessionKey(active);
+      if (attachments.length > 0 && active.harness !== 'opencode') {
+        showToast('Image attachments are only supported for OpenCode sessions.', 'error');
+        return;
+      }
       const localMessage = {
         id: `local-${++local.seq}`,
         role: 'user',
         createdAt: Date.now(),
-        parts: [{ type: 'text', text }],
+        parts: [
+          ...attachments.map((attachment) => ({
+            type: 'file',
+            path: attachment.name,
+            text: '',
+            mime: attachment.mime,
+            dataUri: attachment.dataUri,
+          })),
+          { type: 'text', text },
+        ],
       };
       store.messages.push(localMessage);
       active.running = true;
@@ -1332,8 +1418,23 @@
       try {
         await api(
           `/api/sessions/${encodeURIComponent(active.harness)}/${encodeURIComponent(active.id)}/message`,
-          { method: 'POST', body: { text } }
+          {
+            method: 'POST',
+            body: {
+              text,
+              images: attachments.map((attachment) => ({
+                name: attachment.name,
+                mime: attachment.mime,
+                data: attachment.data,
+              })),
+            },
+          }
         );
+        if (attachments.length > 0) {
+          const sent = new Set(attachments);
+          store.attachments = store.attachments.filter((attachment) => !sent.has(attachment));
+          renderAttachments();
+        }
       } catch (error) {
         if (store.active && sessionKey(store.active) === activeKey) {
           removeMessage(localMessage.id);
@@ -1736,7 +1837,9 @@
       h('div', { class: 'tool__label' }, 'Metadata'),
       metaPre
     );
-    const body = h('div', { class: 'tool__body' }, inputSection, outputSection, metaSection);
+    const filesEl = h('div', { class: 'tool__files' });
+    const filesSection = h('div', { class: 'tool__section' }, filesEl);
+    const body = h('div', { class: 'tool__body' }, inputSection, outputSection, filesSection, metaSection);
     const element = h('details', { class: 'tool' }, summary, body);
     const record = {
       element,
@@ -1746,6 +1849,8 @@
       inputPre,
       outputSection,
       outputPre,
+      filesSection,
+      filesEl,
       metaSection,
       metaPre,
     };
@@ -1782,11 +1887,27 @@
       (typeof part.metadata !== 'object' || Object.keys(part.metadata).length > 0);
     record.metaSection.hidden = !hasMeta;
     if (hasMeta) record.metaPre.textContent = pretty(part.metadata);
+    const files = Array.isArray(part.files) ? part.files : [];
+    record.filesSection.hidden = files.length === 0;
+    record.filesEl.replaceChildren(
+      ...files.map((file) =>
+        createFileElement({ type: 'file', path: file.path, text: '', mime: file.mime, dataUri: file.dataUri })
+      )
+    );
     updateToolRun(record.run);
   }
 
   function createFileElement(part) {
     const path = part.path || 'file';
+    const mime = part.mime || '';
+    if (part.dataUri && (mime.startsWith('image/') || part.dataUri.startsWith('data:image/'))) {
+      return h(
+        'figure',
+        { class: 'message-image-wrap' },
+        h('img', { class: 'message-image', src: part.dataUri, alt: path, loading: 'lazy' }),
+        h('figcaption', {}, path)
+      );
+    }
     const icon = h('span', { class: 'file-part__icon', 'aria-hidden': 'true' });
     const summary = h('summary', {}, icon, h('span', { class: 'file-part__path' }, path));
     const code = h('code');
@@ -2884,6 +3005,18 @@
     ui.goalClose.addEventListener('click', closeGoalDialog);
 
     ui.composerForm.addEventListener('submit', sendMessage);
+    ui.attachBtn.addEventListener('click', () => ui.attachInput.click());
+    ui.attachInput.addEventListener('change', () => {
+      const files = Array.from(ui.attachInput.files || []);
+      ui.attachInput.value = '';
+      addAttachments(files);
+    });
+    ui.attachments.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-remove-attachment]');
+      if (!remove) return;
+      store.attachments.splice(Number(remove.dataset.removeAttachment), 1);
+      renderAttachments();
+    });
     ui.composerInput.addEventListener('input', () => {
       autoGrow();
       renderComposer();

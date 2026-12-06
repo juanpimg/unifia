@@ -93,7 +93,7 @@ installed it elsewhere.
 | GET | `/api/sessions?harness=&project=&q=&limit=` | Unified session list |
 | POST | `/api/sessions` | Create a session (`{harness, project, title?}`; dsh returns a draft) |
 | GET | `/api/sessions/{harness}/{id}` | Full message history with tool calls |
-| POST | `/api/sessions/{harness}/{id}/message` | Send a prompt (`{"text": "..."}`) |
+| POST | `/api/sessions/{harness}/{id}/message` | Send a prompt (`{"text": "...", "images": [{"name", "mime", "data"}]}`; images are base64 and OpenCode-only) |
 | POST | `/api/sessions/{harness}/{id}/abort` | Interrupt a running turn |
 | GET/POST | `/api/sessions/{harness}/{id}/goal` | Read or manage the session goal (create/edit/pause/resume/complete/clear) |
 | GET | `/api/sessions/{harness}/{id}/subagents` | Subagent sessions launched by this session |

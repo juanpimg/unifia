@@ -55,11 +55,28 @@ pub enum Part {
         input: Option<Value>,
         output: Option<String>,
         metadata: Option<Value>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileRef>,
     },
     File {
         path: String,
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mime: Option<String>,
+        /// Inline data URI for images small enough to render in the chat.
+        #[serde(rename = "dataUri", skip_serializing_if = "Option::is_none")]
+        data_uri: Option<String>,
     },
+}
+
+/// A media reference attached to a message or produced by a tool.
+#[derive(Debug, Clone, Serialize)]
+pub struct FileRef {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mime: Option<String>,
+    #[serde(rename = "dataUri", skip_serializing_if = "Option::is_none")]
+    pub data_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

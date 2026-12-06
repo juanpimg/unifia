@@ -390,12 +390,22 @@ impl OpenCodeClient {
         session_summary(&v["data"]).ok_or_else(|| anyhow!("OpenCode returned an invalid session"))
     }
 
-    pub async fn prompt(&self, session_id: &str, directory: &str, text: &str) -> Result<()> {
+    pub async fn prompt(
+        &self,
+        session_id: &str,
+        directory: &str,
+        text: &str,
+        files: Vec<Value>,
+    ) -> Result<()> {
+        let mut body = json!({ "text": text });
+        if !files.is_empty() {
+            body["files"] = json!(files);
+        }
         self.request(
             reqwest::Method::POST,
             &format!("/api/session/{session_id}/prompt"),
             Some(directory),
-            Some(json!({ "text": text })),
+            Some(body),
         )
         .await?;
         Ok(())
@@ -597,6 +607,19 @@ fn root_sessions_with_running(
     out
 }
 
+/// Inline image payloads larger than this are not shipped to the browser.
+const MAX_INLINE_IMAGE: usize = 8 * 1024 * 1024;
+
+/// `data:<mime>;base64,<data>` for attachments small enough to render.
+fn inline_data_uri(data: &Value, mime: Option<&str>) -> Option<String> {
+    let encoded = data.as_str()?;
+    let mime = mime?;
+    if encoded.is_empty() || encoded.len() > MAX_INLINE_IMAGE {
+        return None;
+    }
+    Some(format!("data:{mime};base64,{encoded}"))
+}
+
 fn text_of(content: &Value) -> String {
     content
         .as_array()
@@ -630,15 +653,21 @@ fn message_from_value(v: &Value) -> Option<Message> {
                 });
             }
             for file in v["files"].as_array().into_iter().flatten() {
+                let mime = file["mime"].as_str().map(str::to_string);
+                let data_uri = inline_data_uri(&file["data"], mime.as_deref());
                 let path = file["name"]
                     .as_str()
                     .or_else(|| file["mention"]["path"].as_str())
+                    .or_else(|| file["source"]["uri"].as_str())
                     .or_else(|| file["source"].as_str())
+                    .or_else(|| mime.as_deref())
                     .unwrap_or("attachment")
                     .to_string();
                 parts.push(Part::File {
                     path,
                     text: file["description"].as_str().unwrap_or_default().to_string(),
+                    mime,
+                    data_uri,
                 });
             }
             "user"
@@ -711,6 +740,26 @@ fn tool_part(v: &Value) -> Part {
             Some(content)
         }
     };
+    let files: Vec<crate::model::FileRef> = state["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["type"].as_str() == Some("file"))
+        .map(|c| {
+            let uri = c["uri"].as_str().unwrap_or_default();
+            let data_uri = uri.starts_with("data:").then(|| uri.to_string());
+            crate::model::FileRef {
+                path: c["name"]
+                    .as_str()
+                    .or_else(|| if data_uri.is_some() { None } else { Some(uri) })
+                    .or_else(|| c["mime"].as_str())
+                    .unwrap_or("file")
+                    .to_string(),
+                mime: c["mime"].as_str().map(str::to_string),
+                data_uri,
+            }
+        })
+        .collect();
     Part::Tool {
         call_id: v["id"].as_str().unwrap_or_default().to_string(),
         name: v["name"].as_str().unwrap_or("tool").to_string(),
@@ -726,6 +775,7 @@ fn tool_part(v: &Value) -> Part {
         } else {
             Some(state["metadata"].clone())
         },
+        files,
     }
 }
 
@@ -1078,7 +1128,7 @@ mod tests {
         let message = message_from_value(&v).unwrap();
         assert_eq!(message.parts.len(), 2);
         match &message.parts[1] {
-            Part::File { path, text } => {
+            Part::File { path, text, .. } => {
                 assert_eq!(path, "notes.md");
                 assert_eq!(text, "my notes");
             }
