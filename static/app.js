@@ -1064,6 +1064,17 @@
     return chars / 4 / span;
   }
 
+  /// Keep the Working line inside the message column (rendered last) while a
+  /// turn runs, and detached otherwise so an empty chat stays empty.
+  function syncWorkingRow(streaming) {
+    ui.workingRow.hidden = !streaming;
+    if (streaming) {
+      if (ui.workingRow.parentElement !== ui.messages) ui.messages.append(ui.workingRow);
+    } else if (ui.workingRow.parentElement) {
+      ui.workingRow.remove();
+    }
+  }
+
   function renderWorkingRate() {
     ui.workingRate.textContent = store.rate.value >= 0.1 ? `${store.rate.value.toFixed(1)} tok/s` : '';
   }
@@ -1179,7 +1190,7 @@
 
     const busy = store.messageLoading || streaming || store.sending;
     ui.composerInput.setAttribute('aria-busy', busy ? 'true' : 'false');
-    ui.workingRow.hidden = !streaming;
+    syncWorkingRow(streaming);
     ensureRateTimer(streaming);
   }
 
@@ -2220,6 +2231,7 @@
       }
     }
 
+    syncWorkingRow(isStreaming());
     if (forceBottom) store.autoScroll = true;
     renderEmptyState();
     if (store.autoScroll) scrollChatToBottom();
