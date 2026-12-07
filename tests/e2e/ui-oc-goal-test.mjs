@@ -1,0 +1,148 @@
+// OpenCode goal strip E2E in the real UI via CDP.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+
+const PORT = 9339;
+const BASE = process.env.UNIFIA_BASE || 'http://127.0.0.1:3000';
+
+const TOKEN =
+  process.env.UNIFIA_TOKEN ||
+  (() => {
+    try {
+      return fs.readFileSync(`${process.env.HOME || ''}/.local/state/unifia/token`, 'utf8').trim();
+    } catch {
+      return '';
+    }
+  })();
+const APP_URL = TOKEN ? `${BASE}/?token=${encodeURIComponent(TOKEN)}` : BASE;
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = typeof input === 'string' ? input : input.url;
+  if (!TOKEN || !url.startsWith(BASE)) return originalFetch(input, init);
+  const withToken = url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN);
+  return originalFetch(withToken, init);
+};
+
+const SESSION = process.env.E2E_SESSION || 'ses_db30d817affePiO8WyjQk3ts7E';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const chrome = spawn(process.env.CHROME_BIN || '/usr/bin/google-chrome-stable', [
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run',
+  '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
+  `--remote-debugging-port=${PORT}`, '--user-data-dir=/tmp/unifia-e2e/chrome-ocgoal-prof', 'about:blank',
+], { stdio: 'ignore' });
+
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`);
+};
+
+const goalUrl = `${BASE}/api/sessions/opencode/${SESSION}/goal`;
+const post = async (body) => {
+  const res = await fetch(goalUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return res.json();
+};
+await post({ action: 'create', objective: 'UI goal test (opencode)' });
+await post({ action: 'pause' });
+
+try {
+  let targets = null;
+  for (let i = 0; i < 50; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${PORT}/json`);
+      targets = await res.json();
+      if (targets.length) break;
+    } catch {}
+    await sleep(200);
+  }
+  const page = targets.find((t) => t.type === 'page') || targets[0];
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  let seq = 0;
+  const pending = new Map();
+  const exceptions = [];
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+    else if (msg.method === 'Runtime.exceptionThrown') exceptions.push(msg.params?.exceptionDetails?.exception?.description || 'exception');
+  };
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const id = ++seq; pending.set(id, resolve); ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression) => {
+    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.text);
+    return res.result?.result?.value;
+  };
+  const waitFor = async (expression, timeout = 20000, label = expression) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      if (await evaluate(expression)) return true;
+      await sleep(250);
+    }
+    throw new Error(`timeout waiting for ${label}`);
+  };
+  const screenshot = async (path) => {
+    const res = await send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path, Buffer.from(res.result.data, 'base64'));
+  };
+
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send('Page.navigate', { url: APP_URL });
+  await waitFor(`document.querySelectorAll('.session-item').length > 0`, 30000, 'sessions');
+
+  await evaluate(`document.getElementById('menu-btn').click()`);
+  await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+  const clicked = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('.session-item')].find(i => i.dataset.sessionId === '${SESSION}');
+    if (!item) return false;
+    item.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error('session not found in drawer');
+
+  await evaluate(`document.getElementById('goal-toggle').click()`);
+  await waitFor(`document.getElementById('goal-popover').hidden === false`, 15000, 'goal popover');
+  const bar = await evaluate(`({
+    phase: document.getElementById('goal-phase').textContent,
+    objective: document.getElementById('goal-objective').textContent,
+    rounds: document.getElementById('goal-rounds').textContent,
+    actions: [...document.querySelectorAll('#goal-actions [data-goal-action]')].filter(b => !b.hidden).map(b => b.dataset.goalAction)
+  })`);
+  check('OpenCode goal bar shows the paused goal',
+    bar.phase === 'paused' && bar.objective === 'UI goal test (opencode)' && bar.rounds === '0/50', JSON.stringify(bar));
+  check('OpenCode offers resume/clear only, like its UI',
+    JSON.stringify(bar.actions) === JSON.stringify(['resume', 'clear']), JSON.stringify(bar.actions));
+
+  const rect = await evaluate(`(() => { const r = document.getElementById('goal-popover').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+  const clipped = await send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 3 } });
+  fs.writeFileSync('/tmp/unifia-e2e/ui-40-oc-goal.png', Buffer.from(clipped.result.data, 'base64'));
+
+  await evaluate(`document.querySelector('[data-goal-action="clear"]').click()`);
+  await waitFor(`document.getElementById('goal-popover').hidden === true`, 15000, 'goal cleared');
+  check('clearing hides the OpenCode goal bar', true);
+
+  await evaluate(`document.getElementById('goal-add').click()`);
+  await waitFor(`document.getElementById('goal-dialog').open === true`, 5000, 'goal dialog');
+  const dialog = await evaluate(`({
+    title: document.getElementById('goal-dialog-title').textContent,
+    roundsVisible: !document.getElementById('goal-rounds-field').hidden
+  })`);
+  check('OpenCode create dialog hides the dsh-only rounds field',
+    dialog.title === 'New goal' && dialog.roundsVisible === false, JSON.stringify(dialog));
+  await evaluate(`document.getElementById('goal-cancel').click()`);
+
+  check('no uncaught JS exceptions', exceptions.length === 0, exceptions.join(' ; ').slice(0, 200));
+  ws.close();
+} catch (error) {
+  check('test run', false, error.message);
+} finally {
+  try { await post({ action: 'clear' }); } catch {}
+  chrome.kill('SIGKILL');
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`\n${results.length - failed}/${results.length} checks passed`);
+  process.exit(failed ? 1 : 0);
+}

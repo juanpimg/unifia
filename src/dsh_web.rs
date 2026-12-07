@@ -16,7 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use reqwest::header::{COOKIE, SET_COOKIE};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub struct DshWebClient {
     http: reqwest::Client,
@@ -27,6 +27,21 @@ pub struct DshWebClient {
 }
 
 impl DshWebClient {
+    /// Client for a known host URL and launch token.
+    pub fn from_base_token(base: &str, token: &str) -> Option<Self> {
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(3))
+            .build()
+            .ok()?;
+        Some(Self {
+            http,
+            base: base.trim_end_matches('/').to_string(),
+            tokens: vec![token.to_string()],
+            cookie: Mutex::new(None),
+        })
+    }
+
     pub fn discover(home: &Path) -> Option<Self> {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -77,7 +92,9 @@ impl DshWebClient {
 
     /// Current goal of a session on the live host.
     pub async fn get(&self, session_id: &str) -> Result<Option<GoalState>> {
-        let view = self.call("goals/get", json!({ "agentId": session_id })).await?;
+        let view = self
+            .call("goals/get", json!({ "agentId": session_id }))
+            .await?;
         Ok(GoalState::from_live(&view))
     }
 
@@ -91,8 +108,11 @@ impl DshWebClient {
         if let Some(max) = max_rounds {
             request["maxGoalRounds"] = json!(max);
         }
-        self.call("goals/create", json!({ "agentId": session_id, "request": request }))
-            .await?;
+        self.call(
+            "goals/create",
+            json!({ "agentId": session_id, "request": request }),
+        )
+        .await?;
         Ok(())
     }
 
@@ -150,7 +170,9 @@ impl DshWebClient {
 
     /// Compare-and-set reference of the current goal.
     async fn current_ref(&self, session_id: &str) -> Result<Value> {
-        let view = self.call("goals/get", json!({ "agentId": session_id })).await?;
+        let view = self
+            .call("goals/get", json!({ "agentId": session_id }))
+            .await?;
         if !view.is_object() {
             bail!("no current goal");
         }
@@ -235,6 +257,50 @@ impl DshWebClient {
     }
 }
 
+/// Spawn a private `dsh web` host (opt-in via `UNIFIA_DSH_HOST=1`) so goals
+/// and models stay editable without the user's own dsh instance.
+pub async fn spawn_host(home: &Path) -> Result<(Arc<DshWebClient>, tokio::process::Child)> {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::process::Command;
+
+    let binary = std::env::var("UNIFIA_DSH_BIN").unwrap_or_else(|_| "dsh".to_string());
+    let mut child = Command::new(binary)
+        .args(["web", "--no-open", "--host", "127.0.0.1", "--port", "0"])
+        .env("DSH_HOME", home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .context("spawning `dsh web`")?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow!("dsh web stdout missing"))?;
+    let mut lines = BufReader::new(stdout).lines();
+    let launch = tokio::time::timeout(std::time::Duration::from_secs(90), async {
+        while let Some(line) = lines.next_line().await? {
+            if let Some(launch) = find_launch(&line) {
+                return Ok::<_, std::io::Error>(Some(launch));
+            }
+        }
+        Ok(None)
+    })
+    .await
+    .context("timed out waiting for `dsh web` to start")?
+    .context("reading `dsh web` output")?
+    .ok_or_else(|| anyhow!("`dsh web` exited before announcing its URL"))?;
+
+    // Keep draining stdout so the pipe never fills up.
+    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+
+    let (base, token) = launch;
+    let client = DshWebClient::from_base_token(&base, &token)
+        .ok_or_else(|| anyhow!("could not build the dsh web client"))?;
+    Ok((Arc::new(client), child))
+}
+
 /// Extract `(base_url, token)` from a `dsh web: http://host:port/?token=…` line.
 fn find_launch(line: &str) -> Option<(String, String)> {
     let start = line.find("http://").or_else(|| line.find("https://"))?;
@@ -246,7 +312,6 @@ fn find_launch(line: &str) -> Option<(String, String)> {
     }
     Some((base.trim_end_matches('/').to_string(), token.to_string()))
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,7 +329,7 @@ mod tests {
     fn prefers_the_newest_launch_token() {
         // Discovery ordering is exercised through the log parser's use of
         // `launches.last()`; verify the reverse iteration semantics here.
-        let launches = vec![
+        let launches = [
             ("http://h:1".to_string(), "old".to_string()),
             ("http://h:1".to_string(), "new".to_string()),
         ];

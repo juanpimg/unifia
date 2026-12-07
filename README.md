@@ -55,7 +55,10 @@ unifia qr --plain    # plain half blocks instead of ANSI colors
 |---|---|---|
 | `UNIFIA_HOST` | `0.0.0.0` | Bind address |
 | `UNIFIA_PORT` | `8080` | Bind port |
-| `UNIFIA_TOKEN` | unset | Optional shared secret; when set, open `http://host:8080/?token=...` once and a cookie keeps you signed in |
+| `UNIFIA_TOKEN` | generated | Shared secret; open `http://host:8080/?token=...` once and a cookie keeps you signed in. Generated and persisted at `~/.local/state/unifia/token` when unset |
+| `UNIFIA_NO_AUTH` | unset | `1` disables the token check entirely |
+| `UNIFIA_TLS_CERT` / `UNIFIA_TLS_KEY` | unset | PEM chain and key; enables HTTPS |
+| `UNIFIA_DSH_HOST` | unset | `1` spawns a private `dsh web` host so goals and models stay editable |
 | `UNIFIA_DEFAULT_PROJECT` | current dir | Project preselected in the UI |
 | `UNIFIA_OPENCODE_URL` | auto | Explicit OpenCode server URL |
 | `UNIFIA_OPENCODE_PASSWORD` | auto | Password for that server |
@@ -64,9 +67,9 @@ unifia qr --plain    # plain half blocks instead of ANSI colors
 | `DSH_HOME` | `~/.dsh` | dsh home directory |
 | `RUST_LOG` | `unifia=info,warn` | Log filter |
 
-> Security: by default the hub has no authentication, exactly like the
-> underlying harness UIs. It can send prompts as you. Keep it on a trusted
-> network (Tailscale) or set `UNIFIA_TOKEN`.
+> Security: access is protected with a token by default (see `unifia qr`, which
+> embeds it). Keep the hub on a trusted network (Tailscale) and use
+> `UNIFIA_NO_AUTH=1` only if you really want an open port.
 
 ## Run as a background service (systemd user unit)
 
@@ -92,13 +95,16 @@ installed it elsewhere.
 | GET | `/api/projects` | Project directories with per-harness session counts |
 | GET | `/api/sessions?harness=&project=&q=&limit=` | Unified session list |
 | POST | `/api/sessions` | Create a session (`{harness, project, title?}`; dsh returns a draft) |
-| GET | `/api/sessions/{harness}/{id}` | Full message history with tool calls |
+| GET | `/api/sessions/{harness}/{id}?limit=&before=` | Message history with tool calls (windowed from the end) |
 | POST | `/api/sessions/{harness}/{id}/message` | Send a prompt (`{"text": "...", "images": [{"name", "mime", "data"}]}`; images are base64 and OpenCode-only) |
 | POST | `/api/sessions/{harness}/{id}/abort` | Interrupt a running turn |
 | GET/POST | `/api/sessions/{harness}/{id}/goal` | Read or manage the session goal (create/edit/pause/resume/complete/clear) |
 | GET | `/api/sessions/{harness}/{id}/subagents` | Subagent sessions launched by this session |
 | GET | `/api/sessions/{harness}/{id}/models` | Model catalog and the current model |
 | POST | `/api/sessions/{harness}/{id}/model` | Switch the session model |
+| GET | `/api/sessions/{harness}/{id}/commands` | Slash commands of the harness |
+| GET | `/api/sessions/{harness}/{id}/mentions` | Agents and skills available for mentions |
+| GET/POST | `/api/sessions/{harness}/{id}/forms/{formID}` | Pending tool forms and their answers |
 | POST | `/api/sessions/{harness}/{id}/permission/{requestId}` | Answer an OpenCode permission request |
 | GET | `/api/events` | SSE stream of normalized hub events (with `Last-Event-ID` replay) |
 

@@ -16,6 +16,8 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut port: Option<u16> = None;
     let mut url: Option<String> = None;
     let mut plain = false;
+    let mut include_token = true;
+    let mut url_only = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -29,6 +31,8 @@ pub fn run(args: &[String]) -> Result<()> {
             }
             "--url" => url = it.next().cloned(),
             "--plain" => plain = true,
+            "--no-token" => include_token = false,
+            "--url-only" => url_only = true,
             "-h" | "--help" => {
                 print_usage();
                 return Ok(());
@@ -39,14 +43,31 @@ pub fn run(args: &[String]) -> Result<()> {
 
     let detected_port = port.or_else(detect_port);
     let port = detected_port
-        .or_else(|| std::env::var("UNIFIA_PORT").ok().and_then(|p| p.parse().ok()))
+        .or_else(|| {
+            std::env::var("UNIFIA_PORT")
+                .ok()
+                .and_then(|p| p.parse().ok())
+        })
         .unwrap_or(DEFAULT_PORT);
     let hosts = candidate_hosts();
     let host = host
         .clone()
         .or_else(|| hosts.first().cloned())
         .unwrap_or_else(|| "127.0.0.1".to_string());
-    let url = url.unwrap_or_else(|| format!("http://{host}:{port}"));
+    let scheme = if std::env::var_os("UNIFIA_TLS_CERT").is_some() {
+        "https"
+    } else {
+        "http"
+    };
+    let mut url = url.unwrap_or_else(|| format!("{scheme}://{host}:{port}"));
+    if include_token && let Some(token) = crate::config::public_token() {
+        let separator = if url.contains('?') { '&' } else { '?' };
+        url = format!("{url}{separator}token={token}");
+    }
+    if url_only {
+        println!("{url}");
+        return Ok(());
+    }
 
     let qr = QrCode::encode_text(&url, QrCodeEcc::Medium)
         .map_err(|e| anyhow!("could not encode QR code: {e}"))?;
@@ -59,7 +80,7 @@ pub fn run(args: &[String]) -> Result<()> {
     println!();
     println!("  {url}");
     if let Some(other) = hosts.iter().find(|h| **h != host) {
-        println!("  (también: http://{other}:{port})");
+        println!("  (también: {scheme}://{other}:{port})");
     }
     println!("  Escanéalo con la cámara del móvil (Tailscale activo si usas la IP 100.x).");
     Ok(())
@@ -67,8 +88,10 @@ pub fn run(args: &[String]) -> Result<()> {
 
 fn print_usage() {
     println!(
-        "unifia qr [--host IP] [--port N] [--url URL] [--plain]\n\n\
+        "unifia qr [--host IP] [--port N] [--url URL] [--plain] [--no-token] [--url-only]\n\n\
          Genera un QR de terminal para abrir Unifia desde el móvil.\n\
+         Incluye el token de acceso (UNIFIA_TOKEN o ~/.local/state/unifia/token);\n\
+         --no-token lo omite y --url-only imprime solo la URL.\n\
          Sin opciones detecta el puerto del servidor en ejecución y prefiere la IP de Tailscale."
     );
 }
@@ -172,9 +195,11 @@ fn lan_ips() -> Vec<String> {
         while let Some(token) = it.next() {
             if token == "inet"
                 && let Some(ip) = it.next().and_then(|a| a.split('/').next())
-                    && ip != "127.0.0.1" && !ips.iter().any(|x| x == ip) {
-                        ips.push(ip.to_string());
-                    }
+                && ip != "127.0.0.1"
+                && !ips.iter().any(|x| x == ip)
+            {
+                ips.push(ip.to_string());
+            }
         }
     }
     ips
@@ -227,9 +252,10 @@ fn detect_port() -> Option<u16> {
                 continue;
             };
             if inodes.contains(&inode)
-                && let Ok(port) = u16::from_str_radix(port_hex, 16) {
-                    return Some(port);
-                }
+                && let Ok(port) = u16::from_str_radix(port_hex, 16)
+            {
+                return Some(port);
+            }
         }
     }
     None
@@ -262,7 +288,11 @@ mod tests {
 
     #[test]
     fn encodes_and_decodes_with_zbarimg() {
-        if std::process::Command::new("zbarimg").arg("--version").output().is_err() {
+        if std::process::Command::new("zbarimg")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("zbarimg not installed; skipping QR decode check");
             return;
         }

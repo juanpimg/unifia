@@ -3,7 +3,10 @@
 use crate::config::Config;
 use crate::dsh::{DshReader, DshRunner};
 use crate::events::EventBus;
-use crate::model::{Harness, HubEvent, ModelCatalog, ModelOption, ModelSelection, SessionSummary};
+use crate::model::{
+    Harness, HubEvent, Message, ModelCatalog, ModelOption, ModelSelection, Part, SessionSummary,
+    TodoItem,
+};
 use crate::opencode::OpenCodeClient;
 use anyhow::anyhow;
 use axum::extract::{Path, Query, Request, State};
@@ -88,6 +91,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(get_goal).post(set_goal),
         )
         .route("/sessions/{harness}/{id}/subagents", get(subagents))
+        .route("/sessions/{harness}/{id}/commands", get(commands))
+        .route("/sessions/{harness}/{id}/mentions", get(mentions))
+        .route("/sessions/{harness}/{id}/forms", get(forms))
+        .route("/sessions/{harness}/{id}/forms/{form_id}", post(reply_form))
         .route("/sessions/{harness}/{id}/models", get(list_models))
         .route("/sessions/{harness}/{id}/model", post(switch_model))
         .route("/sessions/{harness}/{id}/abort", post(abort_session))
@@ -141,24 +148,39 @@ async fn auth(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
             .into_response();
     }
     let mut response = next.run(req).await;
-    if has_query && !has_cookie
+    if has_query
+        && !has_cookie
         && let Ok(value) = HeaderValue::from_str(&format!(
             "unifia_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
-        )) {
-            response.headers_mut().append(header::SET_COOKIE, value);
-        }
+        ))
+    {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
     response
 }
 
 async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
     let opencode = match &state.opencode {
-        Some(client) => json!({
-            "available": true,
-            "version": client.version(),
-            "url": client.url(),
-            "managed": client.managed(),
+        Some(client) => {
+            let version = client.version();
+            // The v2 API is experimental: warn when the running server is not
+            // from the major version this hub was built against.
+            let compatible = version.map(|v| v.starts_with("2.")).unwrap_or(true);
+            json!({
+                "available": true,
+                "version": version,
+                "compatible": compatible,
+                "url": client.url(),
+                "managed": client.managed(),
+            })
+        }
+        None => json!({
+            "available": false,
+            "version": null,
+            "compatible": true,
+            "url": null,
+            "managed": false,
         }),
-        None => json!({ "available": false, "version": null, "url": null, "managed": false }),
     };
     let dsh = json!({
         "available": state.dsh.home().exists(),
@@ -271,6 +293,7 @@ async fn list_sessions(
 async fn session_detail(
     State(state): State<Arc<AppState>>,
     Path((harness, id)): Path<(String, String)>,
+    Query(query): Query<DetailQuery>,
 ) -> Result<Json<Value>, AppError> {
     let harness = Harness::parse(&harness)
         .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
@@ -281,14 +304,101 @@ async fn session_detail(
                 .as_ref()
                 .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
             let session = client.session(&id).await?;
-            let messages = client.session_messages(&id, &session.project).await?;
-            Ok(Json(json!({ "session": session, "messages": messages })))
+            // OpenCode caps the message page size at 200.
+            let limit = query.limit.map(|limit| limit.clamp(1, 200));
+            let (messages, next_before) = match limit {
+                Some(limit) => {
+                    client
+                        .session_messages_window(
+                            &id,
+                            &session.project,
+                            limit,
+                            query.before.as_deref(),
+                        )
+                        .await?
+                }
+                None => (client.session_messages(&id, &session.project).await?, None),
+            };
+            let todos = todos_from_messages(&messages);
+            Ok(Json(json!({
+                "session": session,
+                "messages": messages,
+                "todos": todos,
+                "has_more": next_before.is_some(),
+                "nextBefore": next_before,
+            })))
         }
-        Harness::Dsh => match state.dsh.detail(&id).await? {
-            Some(detail) => Ok(Json(json!(detail))),
-            None => Err(AppError::not_found(format!("unknown dsh session '{id}'"))),
-        },
+        Harness::Dsh => {
+            let before = query
+                .before
+                .as_deref()
+                .and_then(|before| before.parse().ok())
+                .unwrap_or(0);
+            match state.dsh.detail(&id, query.limit, before).await? {
+                Some(detail) => Ok(Json(json!(detail))),
+                None => Err(AppError::not_found(format!("unknown dsh session '{id}'"))),
+            }
+        }
     }
+}
+
+#[derive(Deserialize)]
+struct DetailQuery {
+    limit: Option<usize>,
+    before: Option<String>,
+}
+
+/// Latest todo list written through a todo tool in the conversation.
+fn todos_from_messages(messages: &[Message]) -> Vec<TodoItem> {
+    let mut todos = Vec::new();
+    for message in messages {
+        for part in &message.parts {
+            let Part::Tool {
+                name,
+                input,
+                output,
+                ..
+            } = part
+            else {
+                continue;
+            };
+            if !name.to_lowercase().contains("todo") {
+                continue;
+            }
+            let items = input
+                .as_ref()
+                .filter(|value| value["todos"].is_array())
+                .map(|value| value["todos"].clone())
+                .or_else(|| {
+                    output
+                        .as_deref()
+                        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                        .map(|value| {
+                            if value.is_array() {
+                                value
+                            } else {
+                                value["todos"].clone()
+                            }
+                        })
+                });
+            let Some(items) = items.as_ref().and_then(|items| items.as_array()) else {
+                continue;
+            };
+            todos = items
+                .iter()
+                .filter_map(|item| {
+                    Some(TodoItem {
+                        content: item["content"]
+                            .as_str()
+                            .or_else(|| item["text"].as_str())?
+                            .to_string(),
+                        status: item["status"].as_str().unwrap_or("pending").to_string(),
+                    })
+                })
+                .collect();
+        }
+    }
+    todos
 }
 
 #[derive(Deserialize)]
@@ -338,7 +448,7 @@ async fn create_session(
 }
 
 #[derive(Deserialize)]
-struct ImageAttachment {
+struct Attachment {
     #[serde(default)]
     name: Option<String>,
     mime: String,
@@ -347,46 +457,116 @@ struct ImageAttachment {
 }
 
 #[derive(Deserialize)]
+struct AgentAttachment {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct SkillAttachment {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
 struct MessageBody {
     text: String,
     #[serde(default)]
-    images: Vec<ImageAttachment>,
+    images: Vec<Attachment>,
+    /// Text-like files (code, markdown, json…).
+    #[serde(default)]
+    files: Vec<Attachment>,
+    #[serde(default)]
+    agents: Vec<AgentAttachment>,
+    #[serde(default)]
+    skills: Vec<SkillAttachment>,
+    /// OpenCode prompt delivery while the session is busy: steer | queue.
+    delivery: Option<String>,
 }
 
 /// Largest single image and total payload accepted by the hub.
 const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
 
-fn image_files(images: &[ImageAttachment]) -> Result<Vec<Value>, AppError> {
+/// Largest single text file accepted by the hub.
+const MAX_TEXT_FILE_BYTES: usize = 1024 * 1024;
+
+fn is_text_mime(mime: &str) -> bool {
+    mime.starts_with("text/")
+        || matches!(
+            mime,
+            "application/json"
+                | "application/xml"
+                | "application/javascript"
+                | "application/toml"
+                | "application/yaml"
+                | "application/x-yaml"
+        )
+}
+
+fn attachment_files(
+    images: &[Attachment],
+    text_files: &[Attachment],
+) -> Result<Vec<Value>, AppError> {
     let mut files = Vec::new();
     let mut total = 0usize;
-    for (index, image) in images.iter().enumerate() {
-        if !image.mime.starts_with("image/") {
+    let entries = images
+        .iter()
+        .map(|image| (image, MAX_IMAGE_BYTES, true))
+        .chain(
+            text_files
+                .iter()
+                .map(|file| (file, MAX_TEXT_FILE_BYTES, false)),
+        );
+    for (index, (attachment, cap, image)) in entries.enumerate() {
+        let valid_mime = if image {
+            attachment.mime.starts_with("image/")
+        } else {
+            is_text_mime(&attachment.mime)
+        };
+        if !valid_mime {
             return Err(AppError::bad_request(format!(
-                "attachment {} is not an image ({})",
+                "attachment {} has unsupported type {}",
                 index + 1,
-                image.mime
+                attachment.mime
             )));
         }
-        if image.data.is_empty() {
+        if attachment.data.is_empty() {
             return Err(AppError::bad_request(format!(
                 "attachment {} has no data",
                 index + 1
             )));
         }
-        let size = image.data.len() * 3 / 4;
+        let size = attachment.data.len() * 3 / 4;
         total += size;
-        if size > MAX_IMAGE_BYTES || total > MAX_IMAGE_BYTES * 2 {
+        if size > cap || total > MAX_IMAGE_BYTES * 2 {
             return Err(AppError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                format!("attachment {} is too large", index + 1),
+                format!(
+                    "attachment {} is too large (max {} MB per file)",
+                    index + 1,
+                    cap / (1024 * 1024)
+                ),
             ));
         }
         files.push(json!({
-            "uri": format!("data:{};base64,{}", image.mime, image.data),
-            "name": image.name.clone().unwrap_or_else(|| format!("image-{}", index + 1)),
+            "uri": format!("data:{};base64,{}", attachment.mime, attachment.data),
+            "name": attachment.name.clone().unwrap_or_else(|| format!("file-{}", index + 1)),
         }));
     }
     Ok(files)
+}
+
+/// Split `/name rest` into a command name and its arguments.
+fn parse_command(text: &str) -> Option<(String, String)> {
+    let rest = text.strip_prefix('/')?;
+    let mut words = rest.splitn(2, char::is_whitespace);
+    let name = words.next().unwrap_or_default();
+    if name.is_empty() {
+        return None;
+    }
+    Some((
+        name.to_string(),
+        words.next().unwrap_or_default().trim().to_string(),
+    ))
 }
 
 async fn send_message(
@@ -396,30 +576,68 @@ async fn send_message(
 ) -> Result<(StatusCode, Json<Value>), AppError> {
     let harness = Harness::parse(&harness)
         .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
-    if body.text.trim().is_empty() && body.images.is_empty() {
+    if body.text.trim().is_empty() && body.images.is_empty() && body.files.is_empty() {
         return Err(AppError::bad_request("message text is empty"));
     }
-    let files = image_files(&body.images)?;
+    let files = attachment_files(&body.images, &body.files)?;
     match harness {
         Harness::Opencode => {
             let client = state
                 .opencode
                 .as_ref()
                 .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+            if let Some((name, args)) = parse_command(&body.text) {
+                let known = client
+                    .commands()
+                    .await
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|command| command["name"].as_str() == Some(name.as_str()));
+                if known {
+                    client.run_command(&id, &name, &args).await?;
+                    return Ok((
+                        StatusCode::ACCEPTED,
+                        Json(json!({ "ok": true, "command": name })),
+                    ));
+                }
+            }
             let session = client.session(&id).await?;
-            client.prompt(&id, &session.project, &body.text, files).await?;
+            let agents: Vec<Value> = body
+                .agents
+                .iter()
+                .map(|agent| json!({ "name": agent.name }))
+                .collect();
+            let skills: Vec<Value> = body
+                .skills
+                .iter()
+                .map(|skill| json!({ "id": skill.id, "name": skill.name }))
+                .collect();
+            client
+                .prompt(
+                    &id,
+                    &session.project,
+                    crate::opencode::PromptInput {
+                        text: &body.text,
+                        files,
+                        agents,
+                        skills,
+                        delivery: body.delivery.as_deref(),
+                    },
+                )
+                .await?;
         }
         Harness::Dsh => {
             if !files.is_empty() {
                 return Err(AppError::bad_request(
-                    "image attachments are only supported for OpenCode sessions",
+                    "attachments are only supported for OpenCode sessions",
                 ));
             }
-            let draft = state
-                .drafts
-                .lock()
-                .expect("drafts poisoned")
-                .remove(&id);
+            if !body.agents.is_empty() || !body.skills.is_empty() {
+                return Err(AppError::bad_request(
+                    "agent and skill mentions are only supported for OpenCode sessions",
+                ));
+            }
+            let draft = state.drafts.lock().expect("drafts poisoned").remove(&id);
             match draft {
                 Some(draft) => {
                     state.runner.start(
@@ -440,9 +658,13 @@ async fn send_message(
                         .find(|s| s.id == id)
                         .map(|s| s.project.clone())
                         .unwrap_or_else(|| state.config.default_project.clone());
-                    state
-                        .runner
-                        .start(state.bus.clone(), Some(id.clone()), None, project, body.text)?;
+                    state.runner.start(
+                        state.bus.clone(),
+                        Some(id.clone()),
+                        None,
+                        project,
+                        body.text,
+                    )?;
                 }
             }
         }
@@ -502,7 +724,9 @@ async fn get_goal(
         },
         None => detail = Some("dsh web is not running; the goal is read-only".to_string()),
     }
-    Ok(Json(json!({ "goal": goal, "live": live, "detail": detail })))
+    Ok(Json(
+        json!({ "goal": goal, "live": live, "detail": detail }),
+    ))
 }
 
 async fn set_goal(
@@ -551,8 +775,14 @@ async fn set_goal(
                     .as_ref()
                     .map(|g| g["objective"].as_str() == objective)
                     .unwrap_or(false),
-                "pause" => goal.as_ref().map(|g| g["phase"] == "paused").unwrap_or(false),
-                "resume" => goal.as_ref().map(|g| g["phase"] == "active").unwrap_or(false),
+                "pause" => goal
+                    .as_ref()
+                    .map(|g| g["phase"] == "paused")
+                    .unwrap_or(false),
+                "resume" => goal
+                    .as_ref()
+                    .map(|g| g["phase"] == "active")
+                    .unwrap_or(false),
                 "clear" => goal.is_none(),
                 _ => true,
             };
@@ -562,9 +792,10 @@ async fn set_goal(
         }
         return Ok(Json(json!({ "goal": goal, "live": true })));
     }
-    let web = state.dsh_web.as_ref().ok_or_else(|| {
-        AppError::unavailable("dsh web is not running; start it to change goals")
-    })?;
+    let web = state
+        .dsh_web
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("dsh web is not running; start it to change goals"))?;
     match body.action.as_str() {
         "create" => {
             let objective =
@@ -585,6 +816,115 @@ async fn set_goal(
     }
     let goal = web.get(&id).await.ok().flatten();
     Ok(Json(json!({ "goal": goal, "live": true })))
+}
+
+async fn commands(
+    State(state): State<Arc<AppState>>,
+    Path((harness, _id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness == Harness::Dsh {
+        return Ok(Json(json!({
+            "commands": [],
+            "detail": "dsh commands run inside the harness UI",
+        })));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let items = client.commands().await?;
+    let commands: Vec<Value> = items
+        .iter()
+        .filter_map(|command| {
+            Some(json!({
+                "name": command["name"].as_str()?,
+                "description": command["description"].as_str().unwrap_or(""),
+            }))
+        })
+        .collect();
+    Ok(Json(json!({ "commands": commands })))
+}
+
+async fn mentions(
+    State(state): State<Arc<AppState>>,
+    Path((harness, _id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness == Harness::Dsh {
+        return Ok(Json(json!({
+            "agents": [],
+            "skills": [],
+            "detail": "dsh does not expose its agent roster over the local API",
+        })));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let agents = client.agents().await.unwrap_or_default();
+    let skills = client.skills().await.unwrap_or_default();
+    let agents: Vec<Value> = agents
+        .iter()
+        .filter(|agent| agent["hidden"].as_bool() != Some(true))
+        .filter_map(|agent| {
+            Some(json!({
+                "name": agent["name"].as_str()?,
+                "description": agent["description"].as_str().unwrap_or(""),
+                "mode": agent["mode"].as_str().unwrap_or(""),
+            }))
+        })
+        .collect();
+    let skills: Vec<Value> = skills
+        .iter()
+        .filter_map(|skill| {
+            Some(json!({
+                "id": skill["id"].as_str()?,
+                "name": skill["name"].as_str()?,
+                "description": skill["description"].as_str().unwrap_or(""),
+            }))
+        })
+        .collect();
+    Ok(Json(json!({ "agents": agents, "skills": skills })))
+}
+
+async fn forms(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness == Harness::Dsh {
+        return Ok(Json(json!({ "forms": [] })));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    Ok(Json(json!({ "forms": client.forms(&id).await? })))
+}
+
+async fn reply_form(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id, form_id)): Path<(String, String, String)>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, AppError> {
+    let harness = Harness::parse(&harness)
+        .ok_or_else(|| AppError::bad_request(format!("unknown harness '{harness}'")))?;
+    if harness != Harness::Opencode {
+        return Err(AppError::bad_request(
+            "forms are only supported for OpenCode sessions",
+        ));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let answer = body.get("answer").cloned().unwrap_or(body);
+    client.reply_form(&id, &form_id, answer).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn subagents(
@@ -636,10 +976,7 @@ async fn list_models(
             .as_ref()
             .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
         let catalog = client.models().await?;
-        let default = client
-            .default_model()
-            .await
-            .unwrap_or(Value::Null);
+        let default = client.default_model().await.unwrap_or(Value::Null);
         let mut current = client.session_model(&id).await.unwrap_or(Value::Null);
         if current.is_null() {
             // Sessions that never picked a model follow the deployment default.
@@ -729,7 +1066,8 @@ async fn list_models(
         Some(web) => match web.model_catalog().await {
             Ok(value) => {
                 catalog.live = true;
-                catalog.default = selection(&value["default"]["provider"], &value["default"]["model"]);
+                catalog.default =
+                    selection(&value["default"]["provider"], &value["default"]["model"]);
                 for group in value["groups"].as_array().into_iter().flatten() {
                     let provider = group["id"].as_str().unwrap_or_default().to_string();
                     let provider_name = group["name"].as_str().map(str::to_string);
@@ -754,9 +1092,7 @@ async fn list_models(
             }
             Err(err) => catalog.detail = Some(format!("{err:#}")),
         },
-        None => {
-            catalog.detail = Some("dsh web is not running; models are read-only".to_string())
-        }
+        None => catalog.detail = Some("dsh web is not running; models are read-only".to_string()),
     }
     // Resolve display name and efforts of the current model from the catalog.
     if let Some(current) = catalog.current.as_mut()
@@ -792,9 +1128,10 @@ async fn switch_model(
         client.set_model(&id, model).await?;
         return Ok(Json(json!({ "ok": true })));
     }
-    let web = state.dsh_web.as_ref().ok_or_else(|| {
-        AppError::unavailable("dsh web is not running; cannot change the model")
-    })?;
+    let web = state
+        .dsh_web
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("dsh web is not running; cannot change the model"))?;
     web.select_model(&id, &body.provider, &body.id, body.effort.as_deref())
         .await?;
     Ok(Json(json!({ "ok": true })))
@@ -849,7 +1186,9 @@ async fn reply_permission(
         ));
     }
     if !["once", "always", "reject"].contains(&body.decision.as_str()) {
-        return Err(AppError::bad_request("decision must be once, always or reject"));
+        return Err(AppError::bad_request(
+            "decision must be once, always or reject",
+        ));
     }
     let client = state
         .opencode

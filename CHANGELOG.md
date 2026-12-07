@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to Unifia are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-07
+
+### Added
+- Slash commands from the harness command catalog.
+- Queueing messages while a turn is running (OpenCode `delivery`).
+- Todo panel fed by OpenCode tool calls and dsh `todo/write` events.
+- Copy, retry and edit-and-resend actions on messages.
+- Text-file attachments next to images.
+- Agent and skill mentions in prompts.
+- Tool forms (questions asked by the agent), not just permissions.
+- Cancelling a running subagent.
+- Phone notifications when a turn finishes (Web Notifications API).
+- Optional self-hosted dsh host (`UNIFIA_DSH_HOST=1`) so goals and models stay
+  editable without a running `dsh web`.
+- Message pagination for very large sessions.
+- Draft persistence between visits.
+- OpenCode version compatibility check.
+- TLS support (`UNIFIA_TLS_CERT` / `UNIFIA_TLS_KEY`).
+- Default access token (persisted under `~/.local/state/unifia/token`) and
+  token-aware QR codes; disable with `UNIFIA_NO_AUTH=1`.
+
+## [0.1.0] - 2026-12-07
+
+### Added
+- Self-contained Rust hub (axum + tokio) with the mobile-first UI embedded in
+  the binary.
+- Native OpenCode integration: session list and history, prompts, abort, SSE
+  event stream, permission replies, goals, subagents, model and reasoning
+  effort switching, image attachments.
+- Native dsh integration: session list and history read from the compressed
+  JSONL logs, prompts through `dsh headless --json`, goals and model switching
+  through a running `dsh web` host.
+- Unified session list (main sessions only, running first), message rendering
+  with grouped activity runs, collapsible tool calls and inline images.
+- `unifia qr` terminal QR code for opening the hub from a phone.
+- systemd user unit in `deploy/`.

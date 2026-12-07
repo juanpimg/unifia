@@ -53,6 +53,13 @@
     creatingNew: false,
     permission: null,
     attachments: [],
+    mentions: { agents: [], skills: [] },
+    selectedMentions: { agents: [], skills: [] },
+    commands: [],
+    todos: [],
+    forms: [],
+    notifications: false,
+    paging: { hasMore: false, nextBefore: null, loading: false },
     goal: { goal: null, live: false, detail: null },
     goalDialogMode: 'create',
     subagents: [],
@@ -266,6 +273,22 @@
     ui.attachBtn = document.getElementById('attach-btn');
     ui.attachInput = document.getElementById('attach-input');
     ui.attachments = document.getElementById('composer-attachments');
+    ui.composerMentions = document.getElementById('composer-mentions');
+    ui.composerMenu = document.getElementById('composer-menu');
+    ui.composerMenuHead = document.getElementById('composer-menu-head');
+    ui.composerMenuList = document.getElementById('composer-menu-list');
+    ui.todosToggle = document.getElementById('todos-toggle');
+    ui.todosLabel = document.getElementById('todos-label');
+    ui.todosPopover = document.getElementById('todos-popover');
+    ui.todosList = document.getElementById('todos-list');
+    ui.notifyToggle = document.getElementById('notify-toggle');
+    ui.formBanner = document.getElementById('form-banner');
+    ui.formTitle = document.getElementById('form-title');
+    ui.formMeta = document.getElementById('form-meta');
+    ui.formFields = document.getElementById('form-fields');
+    ui.formSubmit = document.getElementById('form-submit');
+    ui.formDismiss = document.getElementById('form-dismiss');
+    ui.loadEarlier = document.getElementById('load-earlier');
     ui.sendBtn = document.getElementById('send-btn');
     ui.stopBtn = document.getElementById('stop-btn');
     ui.drawerBackdrop = document.getElementById('drawer-backdrop');
@@ -332,6 +355,9 @@
 
   function init() {
     cacheDom();
+    try {
+      store.notifications = localStorage.getItem('unifia.notifications') === '1';
+    } catch {}
     bindEvents();
     ensureTarget();
     populateTargetSelects();
@@ -388,9 +414,16 @@
     }
   }
 
+  let versionWarned = false;
+
   async function loadStatus() {
     try {
       store.status = await api('/api/status');
+      const opencode = store.status && store.status.opencode;
+      if (opencode && opencode.available && opencode.compatible === false && !versionWarned) {
+        versionWarned = true;
+        showToast(`OpenCode ${opencode.version || ''} is not the version Unifia was tested with (v2).`, 'error');
+      }
       if (store.status && store.status.defaultProject && !store.target.project) {
         store.target.project = store.status.defaultProject;
       }
@@ -815,11 +848,17 @@
     renderPermissionBanner();
     store.attachments = [];
     renderAttachments();
+    ui.composerInput.value = readDraft(store.active);
+    autoGrow();
+    closeComposerMenu();
     resetDock();
     renderDock();
     loadGoal();
     loadSubagents();
     loadModels();
+    loadCommands();
+    loadMentions();
+    loadForms();
     renderHeader();
     populateTargetSelects();
     renderComposer();
@@ -841,18 +880,24 @@
       renderMessages();
     }
     try {
-      const data = await api(
-        `/api/sessions/${encodeURIComponent(store.active.harness)}/${encodeURIComponent(store.active.id)}`
-      );
+      const data = await api(detailUrl(null));
       if (token !== store.detailToken) return;
       if (!store.active || sessionKey(store.active) !== key) return;
       if (data && data.session) store.active = { ...data.session };
       store.messages = data && Array.isArray(data.messages) ? data.messages : [];
+      store.todos = data && Array.isArray(data.todos) ? data.todos : [];
+      store.paging = {
+        hasMore: Boolean(data && data.has_more),
+        nextBefore: (data && (data.nextBefore || data.next_before)) || null,
+        loading: false,
+      };
       store.messageLoading = false;
       store.messageError = null;
       upsertSession(store.active);
       renderHeader();
       renderMessages({ forceBottom: !quiet && store.autoScroll });
+      renderLoadEarlier();
+      renderDock();
       renderComposer();
     } catch (error) {
       if (token !== store.detailToken) return;
@@ -892,6 +937,38 @@
 
   const MAX_ATTACHMENTS = 6;
   const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024;
+  const MAX_TEXT_FILE_BYTES = 1024 * 1024;
+
+  function isTextMime(mime, name) {
+    if (mime && (mime.startsWith('text/') || ['application/json', 'application/xml', 'application/javascript', 'application/x-yaml'].includes(mime))) return true;
+    return /\.(md|markdown|txt|log|json|jsonl|xml|ya?ml|toml|csv|tsv|rs|ts|tsx|js|jsx|py|sh|bash|zsh|sql|go|java|c|h|cpp|hpp|css|html)$/i.test(name || '');
+  }
+
+  let draftTimer = null;
+
+  function draftKey(session) {
+    return `unifia.draft.${session.harness}:${session.id}`;
+  }
+
+  function readDraft(session) {
+    try {
+      return localStorage.getItem(draftKey(session)) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function scheduleDraftSave() {
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(() => {
+      draftTimer = null;
+      if (!store.active) return;
+      try {
+        if (ui.composerInput.value) localStorage.setItem(draftKey(store.active), ui.composerInput.value);
+        else localStorage.removeItem(draftKey(store.active));
+      } catch {}
+    }, 400);
+  }
 
   function readFileAsDataUri(file) {
     return new Promise((resolve, reject) => {
@@ -905,22 +982,26 @@
   async function addAttachments(files) {
     for (const file of files) {
       if (store.attachments.length >= MAX_ATTACHMENTS) {
-        showToast(`Up to ${MAX_ATTACHMENTS} images per message.`, 'error');
+        showToast(`Up to ${MAX_ATTACHMENTS} attachments per message.`, 'error');
         break;
       }
-      if (!file.type.startsWith('image/')) {
-        showToast(`${file.name || 'The file'} is not an image.`, 'error');
+      const image = (file.type || '').startsWith('image/');
+      const text = !image && isTextMime(file.type, file.name);
+      if (!image && !text) {
+        showToast(`${file.name || 'The file'} is not an image or text file.`, 'error');
         continue;
       }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        showToast(`${file.name || 'The image'} is larger than 12 MB.`, 'error');
+      const cap = image ? MAX_ATTACHMENT_BYTES : MAX_TEXT_FILE_BYTES;
+      if (file.size > cap) {
+        showToast(`${file.name || 'The file'} is larger than ${cap / (1024 * 1024)} MB.`, 'error');
         continue;
       }
       try {
         const dataUri = await readFileAsDataUri(file);
         store.attachments.push({
-          name: file.name || 'image',
-          mime: file.type,
+          kind: image ? 'image' : 'text',
+          name: file.name || (image ? 'image' : 'file'),
+          mime: file.type || (image ? 'image/png' : 'text/plain'),
           data: dataUri.split(',')[1] || '',
           dataUri,
         });
@@ -935,11 +1016,15 @@
     ui.attachments.replaceChildren();
     ui.attachments.hidden = store.attachments.length === 0;
     store.attachments.forEach((attachment, index) => {
+      const preview =
+        attachment.kind === 'image'
+          ? h('img', { src: attachment.dataUri, alt: attachment.name })
+          : h('span', { class: 'attachment__name' }, attachment.name);
       ui.attachments.append(
         h(
           'div',
-          { class: 'attachment' },
-          h('img', { src: attachment.dataUri, alt: attachment.name }),
+          { class: `attachment${attachment.kind === 'image' ? '' : ' attachment--text'}` },
+          preview,
           h(
             'button',
             {
@@ -984,7 +1069,9 @@
 
     const empty = !ui.composerInput.value.trim() && store.attachments.length === 0;
     const streaming = isStreaming();
-    ui.sendBtn.disabled = empty || streaming || store.sending;
+    const canQueue = Boolean(active && active.harness === 'opencode' && streaming);
+    ui.sendBtn.disabled = empty || store.sending || (streaming && !canQueue);
+    ui.sendBtn.title = canQueue ? 'Queue message' : '';
     ui.sendBtn.setAttribute('aria-label', active ? 'Send message' : 'Create session and send message');
     ui.stopBtn.hidden = !streaming;
     ui.stopBtn.disabled = store.aborting || store.sending;
@@ -1104,6 +1191,20 @@
         ),
         h('span', { class: 'subagent__time' }, formatRelative(sub.running ? sub.created_at : sub.updated_at))
       );
+      if (sub.running && sub.harness === 'opencode') {
+        const cancel = h('button', { class: 'subagent__cancel', type: 'button', 'aria-label': `Stop ${sub.title}` }, '✕');
+        cancel.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          try {
+            await api(`/api/sessions/opencode/${encodeURIComponent(sub.id)}/abort`, { method: 'POST', body: {} });
+            showToast('Subagent stopped', 'info');
+            loadSubagents();
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+        });
+        item.append(cancel);
+      }
       item.addEventListener('click', () => {
         store.dock.subagents = false;
         renderDock();
@@ -1228,25 +1329,390 @@
     }
   }
 
+  // ---- Commands and mentions ----
+
+  async function loadCommands() {
+    store.commands = [];
+    if (!store.active || store.active.harness !== 'opencode') return;
+    try {
+      const data = await api(sessionEndpoint('commands'));
+      store.commands = Array.isArray(data?.commands) ? data.commands : [];
+    } catch {
+      store.commands = [];
+    }
+  }
+
+  async function loadMentions() {
+    store.mentions = { agents: [], skills: [] };
+    if (!store.active || store.active.harness !== 'opencode') return;
+    try {
+      const data = await api(sessionEndpoint('mentions'));
+      store.mentions = {
+        agents: Array.isArray(data?.agents) ? data.agents : [],
+        skills: Array.isArray(data?.skills) ? data.skills : [],
+      };
+    } catch {
+      store.mentions = { agents: [], skills: [] };
+    }
+  }
+
+  function updateComposerMenu() {
+    const text = ui.composerInput.value;
+    const match = text.match(/(^|\s)([/@])([^\s]*)$/);
+    if (!match) {
+      closeComposerMenu();
+      return;
+    }
+    const trigger = match[2];
+    const query = match[3].toLowerCase();
+    const items = [];
+    if (trigger === '/') {
+      for (const command of store.commands) {
+        const name = command.name || '';
+        if (query && !name.toLowerCase().startsWith(query)) continue;
+        items.push({ kind: 'command', value: name, name: `/${name}`, description: command.description || '' });
+      }
+    } else {
+      for (const agent of store.mentions.agents) {
+        if (query && !String(agent.name).toLowerCase().includes(query)) continue;
+        items.push({ kind: 'agent', value: agent.name, name: `@${agent.name}`, description: agent.description || '' });
+      }
+      for (const skill of store.mentions.skills) {
+        if (query && !String(skill.name).toLowerCase().includes(query)) continue;
+        items.push({ kind: 'skill', value: skill.id, name: `#${skill.name}`, description: skill.description || '' });
+      }
+    }
+    if (items.length === 0) {
+      closeComposerMenu();
+      return;
+    }
+    ui.composerMenuHead.textContent = trigger === '/' ? 'Commands' : 'Agents and skills';
+    ui.composerMenuList.replaceChildren();
+    for (const item of items.slice(0, 30)) {
+      ui.composerMenuList.append(
+        h(
+          'button',
+          { class: 'composer-menu__item', type: 'button', dataset: { menuKind: item.kind, menuValue: item.value } },
+          h('span', { class: 'composer-menu__name' }, item.name),
+          h('span', { class: 'composer-menu__desc' }, item.description)
+        )
+      );
+    }
+    ui.composerMenu.hidden = false;
+  }
+
+  function closeComposerMenu() {
+    ui.composerMenu.hidden = true;
+  }
+
+  function selectComposerMenuItem(kind, value) {
+    const text = ui.composerInput.value;
+    if (kind === 'command') {
+      ui.composerInput.value = text.replace(/(^|\s)\/([^\s]*)$/, (_, lead) => `${lead}/${value} `);
+    } else if (kind === 'agent') {
+      if (!store.selectedMentions.agents.includes(value)) store.selectedMentions.agents.push(value);
+      ui.composerInput.value = text.replace(/(^|\s)@([^\s]*)$/, '$1');
+      renderMentions();
+    } else if (kind === 'skill') {
+      const skill = store.mentions.skills.find((entry) => entry.id === value);
+      if (skill && !store.selectedMentions.skills.some((entry) => entry.id === value)) {
+        store.selectedMentions.skills.push({ id: skill.id, name: skill.name });
+      }
+      ui.composerInput.value = text.replace(/(^|\s)@([^\s]*)$/, '$1');
+      renderMentions();
+    }
+    closeComposerMenu();
+    autoGrow();
+    renderComposer();
+    if (isFinePointer()) ui.composerInput.focus();
+  }
+
+  function renderMentions() {
+    const chips = [
+      ...store.selectedMentions.agents.map((name) => ({ label: `@${name}`, key: `agent|${name}` })),
+      ...store.selectedMentions.skills.map((skill) => ({ label: `#${skill.name}`, key: `skill|${skill.id}` })),
+    ];
+    ui.composerMentions.replaceChildren();
+    ui.composerMentions.hidden = chips.length === 0;
+    for (const chip of chips) {
+      ui.composerMentions.append(
+        h(
+          'span',
+          { class: 'attachment attachment--text attachment--mention' },
+          h('span', {}, chip.label),
+          h('button', { class: 'attachment__remove', type: 'button', 'aria-label': `Remove ${chip.label}`, dataset: { removeMention: chip.key } }, '✕')
+        )
+      );
+    }
+  }
+
+  // ---- Todos ----
+
+  function renderTodos() {
+    ui.todosToggle.hidden = store.todos.length === 0;
+    if (store.todos.length === 0) store.dock.todos = false;
+    ui.todosLabel.textContent = `${store.todos.length} todo${store.todos.length === 1 ? '' : 's'}`;
+    ui.todosPopover.hidden = !store.dock.todos;
+    ui.todosToggle.setAttribute('aria-expanded', String(store.dock.todos));
+    ui.todosList.replaceChildren();
+    for (const todo of store.todos) {
+      const status = todo.status === 'completed' ? 'completed' : todo.status === 'in_progress' ? 'in_progress' : 'pending';
+      const mark = status === 'completed' ? '✓' : status === 'in_progress' ? '◐' : '○';
+      ui.todosList.append(h('li', { class: `todo todo--${status}` }, h('span', { class: 'todo__mark' }, mark), h('span', { class: 'todo__text' }, todo.content)));
+    }
+  }
+
+  // ---- Forms ----
+
+  async function loadForms() {
+    store.forms = [];
+    if (!store.active || store.active.harness !== 'opencode') {
+      renderForms();
+      return;
+    }
+    try {
+      const data = await api(sessionEndpoint('forms'));
+      store.forms = Array.isArray(data?.forms) ? data.forms : [];
+    } catch {
+      store.forms = [];
+    }
+    renderForms();
+  }
+
+  function renderForms() {
+    const form = store.forms[0];
+    ui.formBanner.hidden = !form;
+    if (!form) return;
+    ui.formTitle.textContent = form.title || 'The agent needs an answer';
+    ui.formMeta.textContent = form.metadata && form.metadata.description ? String(form.metadata.description) : '';
+    ui.formFields.replaceChildren();
+    for (const field of form.fields || []) {
+      if (field.hidden) continue;
+      ui.formFields.append(renderFormField(field));
+    }
+  }
+
+  function renderFormField(field) {
+    const type = field.type || 'string';
+    const inputId = `form-field-${field.key}`;
+    let control = null;
+    if (type === 'boolean') {
+      control = h('input', { id: inputId, type: 'checkbox', checked: Boolean(field.default) });
+    } else if (type === 'multiselect') {
+      const options = h('div', { class: 'form-field__options' });
+      for (const option of field.options || []) {
+        const value = option.value !== undefined ? option.value : option.id;
+        options.append(
+          h(
+            'label',
+            { class: 'form-field__option' },
+            h('input', { type: 'checkbox', value: String(value), checked: (field.default || []).includes(value) }),
+            h('span', {}, option.label || option.title || String(value))
+          )
+        );
+      }
+      control = options;
+    } else if (type === 'external') {
+      control = h('a', { class: 'btn btn--ghost btn--compact', href: field.url, target: '_blank', rel: 'noopener' }, field.title || 'Open');
+    } else if (Array.isArray(field.options) && field.options.length > 0) {
+      const select = h('select', { id: inputId });
+      for (const option of field.options) {
+        const value = option.value !== undefined ? option.value : option.id;
+        select.append(h('option', { value: String(value), selected: field.default === value }, option.label || option.title || String(value)));
+      }
+      control = select;
+    } else if (type === 'number' || type === 'integer') {
+      control = h('input', { id: inputId, type: 'number', step: type === 'integer' ? '1' : 'any', value: field.default ?? '', placeholder: field.placeholder || '' });
+    } else {
+      control = h('input', { id: inputId, type: 'text', value: field.default || '', placeholder: field.placeholder || '' });
+    }
+    return h(
+      'div',
+      { class: 'form-field', dataset: { key: field.key, type } },
+      h('label', { class: 'form-field__label', for: inputId }, `${field.title || field.key}${field.required ? ' *' : ''}`),
+      field.description ? h('span', { class: 'form-field__desc' }, field.description) : null,
+      control
+    );
+  }
+
+  async function submitForm() {
+    const form = store.forms[0];
+    if (!form) return;
+    const answer = {};
+    for (const container of ui.formFields.querySelectorAll('.form-field')) {
+      const key = container.dataset.key;
+      const type = container.dataset.type;
+      if (type === 'boolean') {
+        answer[key] = container.querySelector('input[type="checkbox"]').checked;
+      } else if (type === 'multiselect') {
+        answer[key] = [...container.querySelectorAll('input[type="checkbox"]:checked')].map((input) => input.value);
+      } else if (type === 'external') {
+        continue;
+      } else {
+        const input = container.querySelector('input, select, textarea');
+        if (!input || input.value === '') continue;
+        answer[key] = type === 'number' ? Number(input.value) : type === 'integer' ? parseInt(input.value, 10) : input.value;
+      }
+    }
+    ui.formSubmit.disabled = true;
+    try {
+      await api(`${sessionEndpoint('forms')}/${encodeURIComponent(form.id)}`, { method: 'POST', body: { answer } });
+      store.forms = store.forms.filter((entry) => entry.id !== form.id);
+      renderForms();
+      showToast('Answer sent', 'info');
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      ui.formSubmit.disabled = false;
+    }
+  }
+
+  // ---- Paging ----
+
+  const DETAIL_PAGE = 300;
+
+  function detailUrl(before) {
+    let url = `/api/sessions/${encodeURIComponent(store.active.harness)}/${encodeURIComponent(store.active.id)}?limit=${DETAIL_PAGE}`;
+    if (before) url += `&before=${encodeURIComponent(before)}`;
+    return url;
+  }
+
+  function renderLoadEarlier() {
+    ui.loadEarlier.hidden = !(store.active && store.paging.hasMore);
+    ui.loadEarlier.disabled = store.paging.loading;
+    ui.loadEarlier.textContent = store.paging.loading ? 'Loading…' : 'Load earlier messages';
+  }
+
+  async function loadEarlier() {
+    if (!store.active || store.paging.loading || !store.paging.hasMore || !store.paging.nextBefore) return;
+    const key = sessionKey(store.active);
+    store.paging.loading = true;
+    renderLoadEarlier();
+    try {
+      const data = await api(detailUrl(store.paging.nextBefore));
+      if (!store.active || sessionKey(store.active) !== key) return;
+      const older = Array.isArray(data.messages) ? data.messages : [];
+      const seen = new Set(store.messages.map((message) => message.id));
+      store.messages = [...older.filter((message) => !seen.has(message.id)), ...store.messages];
+      store.paging.hasMore = Boolean(data.has_more);
+      store.paging.nextBefore = data.nextBefore || null;
+      const scroller = ui.chatScroll;
+      const previousHeight = scroller.scrollHeight;
+      const previousTop = scroller.scrollTop;
+      const previousAutoScroll = store.autoScroll;
+      store.autoScroll = false;
+      renderMessages();
+      store.autoScroll = previousAutoScroll;
+      scroller.scrollTop = scroller.scrollHeight - previousHeight + previousTop;
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      store.paging.loading = false;
+      renderLoadEarlier();
+    }
+  }
+
+  // ---- Notifications ----
+
+  function notificationsSupported() {
+    return typeof window.Notification !== 'undefined';
+  }
+
+  function setNotifications(enabled) {
+    store.notifications = enabled;
+    try { localStorage.setItem('unifia.notifications', enabled ? '1' : '0'); } catch {}
+    renderDock();
+  }
+
+  function toggleNotifications() {
+    if (!notificationsSupported()) {
+      showToast('This browser does not support notifications.', 'error');
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      setNotifications(!store.notifications);
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      showToast('Notifications are blocked for this site.', 'error');
+      return;
+    }
+    Notification.requestPermission().then((permission) => setNotifications(permission === 'granted'));
+  }
+
+  function notifyTurnEnd(event) {
+    if (!store.notifications || !document.hidden) return;
+    if (!notificationsSupported() || Notification.permission !== 'granted') return;
+    const session = findStoreSession(event.harness, event.sessionId) || store.active;
+    const last = [...store.messages].reverse().find((message) => message.role === 'assistant');
+    const snippet = last
+      ? last.parts.filter((part) => part.type === 'text').map((part) => part.text).join(' ').slice(0, 120)
+      : 'Turn finished';
+    try {
+      new Notification(session ? session.title : 'Unifia', { body: snippet, tag: `unifia-${event.sessionId}` });
+    } catch {}
+  }
+
+  // ---- Message actions ----
+
+  function messageText(message) {
+    return message.parts.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+  }
+
+  function messageActions(message) {
+    if (message.parts.length === 0) return null;
+    const actions = h('div', { class: 'message__actions' });
+    const copy = h('button', { class: 'message__action', type: 'button' }, 'Copy');
+    copy.addEventListener('click', () => {
+      const text = messageText(message);
+      if (text) copyText(text).then(() => showToast('Copied', 'info'));
+    });
+    actions.append(copy);
+    if (message.role === 'user') {
+      const retry = h('button', { class: 'message__action', type: 'button' }, 'Retry');
+      retry.addEventListener('click', () => {
+        const text = messageText(message);
+        if (!text) return;
+        ui.composerInput.value = text;
+        autoGrow();
+        renderComposer();
+        sendMessage();
+      });
+      const edit = h('button', { class: 'message__action', type: 'button' }, 'Edit');
+      edit.addEventListener('click', () => {
+        ui.composerInput.value = messageText(message);
+        autoGrow();
+        renderComposer();
+        ui.composerInput.focus();
+      });
+      actions.append(retry, edit);
+    }
+    return actions;
+  }
+
   // ---- Dock ----
 
   function resetDock() {
     store.goal = { goal: null, live: false, detail: null };
     store.subagents = [];
     store.models = { current: null, default: null, models: [], live: false, detail: null };
-    store.dock = { goal: false, subagents: false, effort: false };
+    store.dock = emptyDock();
+  }
+
+  function emptyDock() {
+    return { goal: false, subagents: false, effort: false, todos: false };
   }
 
   function toggleDock(name) {
     const open = !store.dock[name];
-    store.dock = { goal: false, subagents: false, effort: false };
+    store.dock = emptyDock();
     store.dock[name] = open;
     renderDock();
   }
 
   function closeDockPopovers() {
-    if (!store.dock.goal && !store.dock.subagents && !store.dock.effort) return;
-    store.dock = { goal: false, subagents: false, effort: false };
+    if (!Object.values(store.dock).some(Boolean)) return;
+    store.dock = emptyDock();
     renderDock();
   }
 
@@ -1270,6 +1736,10 @@
     if (runningSubagents === 0) store.dock.subagents = false;
     ui.subagentsPopover.hidden = !store.dock.subagents;
     ui.subagentsToggle.setAttribute('aria-expanded', String(store.dock.subagents));
+    renderTodos();
+    ui.notifyToggle.hidden = !notificationsSupported();
+    ui.notifyToggle.setAttribute('aria-pressed', String(store.notifications));
+    ui.notifyToggle.classList.toggle('dock-pill--running', store.notifications);
     const current = store.models.current;
     ui.modelToggle.hidden = !current;
     ui.modelLabel.textContent = current ? current.name || current.id : 'Model';
@@ -1400,7 +1870,10 @@
     if (store.sending) return;
     const text = ui.composerInput.value.trim();
     const attachments = store.attachments.slice();
-    if ((!text && attachments.length === 0) || isStreaming()) return;
+    const busy = isStreaming();
+    // OpenCode accepts queued prompts while a turn runs; dsh does not.
+    if (busy && !(store.active && store.active.harness === 'opencode')) return;
+    if (!text && attachments.length === 0) return;
 
     const previousText = ui.composerInput.value;
     store.sending = true;
@@ -1473,11 +1946,23 @@
             method: 'POST',
             body: {
               text,
-              images: attachments.map((attachment) => ({
-                name: attachment.name,
-                mime: attachment.mime,
-                data: attachment.data,
-              })),
+              images: attachments
+                .filter((attachment) => attachment.kind !== 'text')
+                .map((attachment) => ({
+                  name: attachment.name,
+                  mime: attachment.mime,
+                  data: attachment.data,
+                })),
+              files: attachments
+                .filter((attachment) => attachment.kind === 'text')
+                .map((attachment) => ({
+                  name: attachment.name,
+                  mime: attachment.mime,
+                  data: attachment.data,
+                })),
+              agents: store.selectedMentions.agents.map((name) => ({ name })),
+              skills: store.selectedMentions.skills.map((skill) => ({ id: skill.id, name: skill.name })),
+              delivery: busy ? 'queue' : undefined,
             },
           }
         );
@@ -1486,6 +1971,11 @@
           store.attachments = store.attachments.filter((attachment) => !sent.has(attachment));
           renderAttachments();
         }
+        store.selectedMentions = { agents: [], skills: [] };
+        renderMentions();
+        try {
+          localStorage.removeItem(draftKey(active));
+        } catch {}
       } catch (error) {
         if (store.active && sessionKey(store.active) === activeKey) {
           removeMessage(localMessage.id);
@@ -1674,6 +2164,8 @@
 
     if (message.role === 'assistant' && message.parts.length === 0) addPending(record);
     for (const part of message.parts) appendPart(message, part);
+    const actions = messageActions(message);
+    if (actions) body.append(actions);
     renderEmptyState();
     if (scroll) afterMessageChange();
     return record;
@@ -2662,6 +3154,16 @@
       case 'permission.asked':
         handlePermissionAsked(event);
         break;
+      case 'form.asked':
+        if (isActiveEvent(event) && event.form && !store.forms.some((form) => form.id === event.form.id)) {
+          store.forms.push(event.form);
+          renderForms();
+        }
+        break;
+      case 'form.resolved':
+        store.forms = store.forms.filter((form) => form.id !== event.formId);
+        if (isActiveEvent(event)) renderForms();
+        break;
       case 'message.started':
         if (isActiveEvent(event)) {
           ensureActiveMessage(event.messageId, event.role || 'assistant');
@@ -2705,6 +3207,7 @@
       renderComposer();
     }
     if (!running) {
+      if (isActiveEvent(event)) notifyTurnEnd(event);
       // Titles and timestamps change server-side while a turn runs.
       if (sessionsRefreshTimer) clearTimeout(sessionsRefreshTimer);
       sessionsRefreshTimer = window.setTimeout(() => {
@@ -3042,6 +3545,29 @@
     ui.subagentsClose.addEventListener('click', () => toggleDock('subagents'));
     ui.modelToggle.addEventListener('click', openModelDialog);
     ui.effortToggle.addEventListener('click', () => toggleDock('effort'));
+    ui.todosToggle.addEventListener('click', () => toggleDock('todos'));
+    ui.notifyToggle.addEventListener('click', toggleNotifications);
+    ui.formSubmit.addEventListener('click', submitForm);
+    ui.formDismiss.addEventListener('click', () => {
+      store.forms.shift();
+      renderForms();
+    });
+    ui.loadEarlier.addEventListener('click', loadEarlier);
+    ui.composerMenuList.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-menu-kind]');
+      if (item) selectComposerMenuItem(item.dataset.menuKind, item.dataset.menuValue);
+    });
+    ui.composerMentions.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-remove-mention]');
+      if (!remove) return;
+      const [kind, value] = remove.dataset.removeMention.split('|');
+      if (kind === 'agent') {
+        store.selectedMentions.agents = store.selectedMentions.agents.filter((name) => name !== value);
+      } else {
+        store.selectedMentions.skills = store.selectedMentions.skills.filter((skill) => skill.id !== value);
+      }
+      renderMentions();
+    });
     ui.effortList.addEventListener('click', (event) => {
       const button = event.target.closest('[data-effort]');
       if (button) selectEffort(button.dataset.effort || null);
@@ -3051,7 +3577,7 @@
     });
     ui.modelSearch.addEventListener('input', renderModelList);
     document.addEventListener('click', (event) => {
-      if (!store.dock.goal && !store.dock.subagents && !store.dock.effort) return;
+      if (!Object.values(store.dock).some(Boolean)) return;
       if (event.target.closest('#session-dock')) return;
       closeDockPopovers();
     });
@@ -3076,6 +3602,8 @@
     ui.composerInput.addEventListener('input', () => {
       autoGrow();
       renderComposer();
+      scheduleDraftSave();
+      updateComposerMenu();
     });
     ui.composerInput.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.shiftKey) return;

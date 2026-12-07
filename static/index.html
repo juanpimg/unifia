@@ -34,6 +34,7 @@
 
     <main class="chat-shell">
       <div class="chat-scroll" id="chat-scroll">
+        <button class="load-earlier" id="load-earlier" type="button" hidden>Load earlier messages</button>
         <div class="empty-state" id="empty-state">
           <img class="empty-state__logo" src="/icon.svg" width="72" height="72" alt="">
           <h2 class="empty-state__title" id="empty-title">Unifia</h2>
@@ -61,6 +62,18 @@
         </div>
       </div>
 
+      <div class="form-banner" id="form-banner" role="alert" hidden>
+        <div class="form-banner__head">
+          <strong class="form-banner__title" id="form-title">The agent needs an answer</strong>
+          <span class="form-banner__meta" id="form-meta"></span>
+        </div>
+        <div class="form-banner__fields" id="form-fields"></div>
+        <div class="form-banner__actions">
+          <button class="btn btn--ghost btn--compact" id="form-dismiss" type="button">Later</button>
+          <button class="btn btn--primary btn--compact" id="form-submit" type="button">Send answer</button>
+        </div>
+      </div>
+
       <div class="dock" id="session-dock" hidden>
         <div class="dock__row">
           <button class="dock-pill" id="subagents-toggle" type="button" aria-expanded="false" hidden>
@@ -73,6 +86,13 @@
             <span class="dock-pill__dot" id="goal-dot" aria-hidden="true" hidden></span>
           </button>
           <button class="dock-pill" id="goal-add" type="button" hidden>+ Goal</button>
+          <button class="dock-pill" id="todos-toggle" type="button" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+            <span id="todos-label">Todos</span>
+          </button>
+          <button class="dock-pill" id="notify-toggle" type="button" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+          </button>
           <span class="dock__spacer"></span>
           <button class="dock-pill dock-pill--model" id="model-toggle" type="button" hidden>
             <span id="model-label">Model</span>
@@ -103,6 +123,11 @@
           </div>
         </div>
 
+        <div class="dock-pop dock-pop--list" id="todos-popover" role="dialog" aria-label="Todos" hidden>
+          <div class="dock-pop__head"><span>Todo</span></div>
+          <ul class="todo-list" id="todos-list"></ul>
+        </div>
+
         <div class="dock-pop dock-pop--list" id="subagents-popover" role="dialog" aria-label="Subagents" hidden>
           <div class="dock-pop__head">
             <span>Subagents</span>
@@ -128,11 +153,16 @@
       </div>
       <form class="composer" id="composer-form">
         <div class="composer__attachments" id="composer-attachments" hidden></div>
+        <div class="composer__attachments" id="composer-mentions" hidden></div>
+        <div class="composer-menu" id="composer-menu" role="listbox" aria-label="Commands and agents" hidden>
+          <div class="composer-menu__head" id="composer-menu-head">Commands</div>
+          <div class="composer-menu__list" id="composer-menu-list"></div>
+        </div>
         <div class="composer__field">
           <button class="icon-btn icon-btn--attach" id="attach-btn" type="button" aria-label="Attach images">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3 2.5-2.5 4 4"/></svg>
           </button>
-          <input class="sr-only" id="attach-input" type="file" accept="image/*" multiple tabindex="-1">
+          <input class="sr-only" id="attach-input" type="file" accept="image/*,text/*,.md,.json,.rs,.ts,.tsx,.js,.py,.sh,.yaml,.yml,.toml,.xml,.csv,.log,.sql,.go,.java,.c,.h,.cpp" multiple tabindex="-1">
           <textarea class="composer__input" id="composer-input" rows="1" placeholder="Message" aria-label="Message"></textarea>
           <div class="composer__actions">
             <button class="round-btn round-btn--send" id="send-btn" type="submit" aria-label="Send message" disabled>

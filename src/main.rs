@@ -41,7 +41,8 @@ async fn main() -> anyhow::Result<()> {
 
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("unifia=info,warn")),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("unifia=info,warn")),
         )
         .init();
 
@@ -69,9 +70,34 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
-    let dsh_web = dsh_web::DshWebClient::discover(&config.dsh_home).map(Arc::new);
+    let (dsh_web, mut dsh_host_child) = if config.dsh_host {
+        match dsh_web::spawn_host(&config.dsh_home).await {
+            Ok((client, child)) => {
+                tracing::info!(
+                    "private dsh host at {} (goals are manageable)",
+                    client.base()
+                );
+                (Some(client), Some(child))
+            }
+            Err(err) => {
+                tracing::error!("could not start a private dsh host: {err:#}; falling back");
+                (
+                    dsh_web::DshWebClient::discover(&config.dsh_home).map(Arc::new),
+                    None,
+                )
+            }
+        }
+    } else {
+        (
+            dsh_web::DshWebClient::discover(&config.dsh_home).map(Arc::new),
+            None,
+        )
+    };
     match &dsh_web {
-        Some(web) => tracing::info!("dsh web found at {} (goals are manageable)", web.base()),
+        Some(web) if dsh_host_child.is_none() => {
+            tracing::info!("dsh web found at {} (goals are manageable)", web.base())
+        }
+        Some(_) => {}
         None => tracing::warn!("dsh web not found; dsh goals will be read-only"),
     }
 
@@ -88,16 +114,62 @@ async fn main() -> anyhow::Result<()> {
     let app = api::router(state);
 
     let addr = format!("{}:{}", config.host, config.port);
-    let listener = TcpListener::bind(&addr)
-        .await
-        .with_context(|| format!("binding {addr}"))?;
-    tracing::info!("Unifia listening on http://{addr}");
+    let scheme = if config.tls_cert.is_some() {
+        "https"
+    } else {
+        "http"
+    };
+    match &config.access_token {
+        Some(token) => {
+            tracing::info!("Unifia listening on {scheme}://{addr}/?token={token}")
+        }
+        None => tracing::info!("Unifia listening on {scheme}://{addr}"),
+    }
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server error")?;
+    match (&config.tls_cert, &config.tls_key) {
+        (Some(cert), Some(key)) => {
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key)
+                .await
+                .with_context(|| {
+                    format!(
+                        "loading TLS material from {} and {}",
+                        cert.display(),
+                        key.display()
+                    )
+                })?;
+            let handle = axum_server::Handle::new();
+            let shutdown = handle.clone();
+            tokio::spawn(async move {
+                shutdown_signal().await;
+                shutdown.graceful_shutdown(Some(std::time::Duration::from_secs(5)));
+            });
+            let socket_addr: std::net::SocketAddr = addr
+                .parse()
+                .with_context(|| format!("invalid address {addr}"))?;
+            axum_server::bind_rustls(socket_addr, tls)
+                .handle(handle)
+                .serve(app.into_make_service())
+                .await
+                .context("server error")?;
+        }
+        (None, None) => {
+            let listener = TcpListener::bind(&addr)
+                .await
+                .with_context(|| format!("binding {addr}"))?;
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await
+                .context("server error")?;
+        }
+        _ => {
+            anyhow::bail!("set both UNIFIA_TLS_CERT and UNIFIA_TLS_KEY (or neither)");
+        }
+    }
 
+    if let Some(mut child) = dsh_host_child.take() {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
     if let Some(client) = opencode {
         client.shutdown().await;
     }

@@ -18,6 +18,15 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Mutex;
 
+/// Optional pieces of one prompt.
+pub struct PromptInput<'a> {
+    pub text: &'a str,
+    pub files: Vec<Value>,
+    pub agents: Vec<Value>,
+    pub skills: Vec<Value>,
+    pub delivery: Option<&'a str>,
+}
+
 /// Keeps a hub-spawned OpenCode server alive for as long as the hub runs.
 struct SupervisedChild {
     child: Child,
@@ -79,7 +88,9 @@ impl OpenCodeClient {
                     return Ok(Arc::new(Self { version, ..client }));
                 }
                 Err(err) => {
-                    tracing::warn!("OpenCode service discovery failed ({err:#}); spawning a private server");
+                    tracing::warn!(
+                        "OpenCode service discovery failed ({err:#}); spawning a private server"
+                    );
                 }
             }
         }
@@ -105,7 +116,10 @@ impl OpenCodeClient {
             .kill_on_drop(true)
             .spawn()
             .context("spawning `opencode serve` (is the opencode CLI on PATH?)")?;
-        let stdin = child.stdin.take().ok_or_else(|| anyhow!("opencode stdin missing"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| anyhow!("opencode stdin missing"))?;
         let stdout = child
             .stdout
             .take()
@@ -124,15 +138,16 @@ impl OpenCodeClient {
             .to_string();
 
         // Drain the remaining stdout so the pipe never fills up.
-        tokio::spawn(async move {
-            while let Ok(Some(_)) = lines.next_line().await {}
-        });
+        tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
 
         let client = Self {
             base: normalize_base(&url),
             password,
             http,
-            child: Mutex::new(Some(SupervisedChild { child, _stdin: stdin })),
+            child: Mutex::new(Some(SupervisedChild {
+                child,
+                _stdin: stdin,
+            })),
             managed: true,
             version: None,
         };
@@ -146,7 +161,11 @@ impl OpenCodeClient {
             {
                 Ok(info) => {
                     let version = info["version"].as_str().map(str::to_string);
-                    tracing::info!("supervising OpenCode server at {} ({:?})", client.base, version);
+                    tracing::info!(
+                        "supervising OpenCode server at {} ({:?})",
+                        client.base,
+                        version
+                    );
                     return Ok(Arc::new(Self { version, ..client }));
                 }
                 Err(err) => {
@@ -274,7 +293,9 @@ impl OpenCodeClient {
             }
             // Running if this session or any of its own descendants is active.
             let running = items.iter().any(|other| {
-                let Some(other_id) = other["id"].as_str() else { return false };
+                let Some(other_id) = other["id"].as_str() else {
+                    return false;
+                };
                 if !active.contains(other_id) {
                     return false;
                 }
@@ -290,7 +311,9 @@ impl OpenCodeClient {
                 }
                 false
             });
-            let Some(summary) = session_summary(v) else { continue };
+            let Some(summary) = session_summary(v) else {
+                continue;
+            };
             out.push(crate::model::SubagentInfo {
                 id: summary.id,
                 harness: "opencode",
@@ -307,7 +330,9 @@ impl OpenCodeClient {
 
     /// Routable models from the OpenCode catalog.
     pub async fn models(&self) -> Result<Vec<Value>> {
-        let v = self.request(reqwest::Method::GET, "/api/model", None, None).await?;
+        let v = self
+            .request(reqwest::Method::GET, "/api/model", None, None)
+            .await?;
         Ok(v["data"].as_array().cloned().unwrap_or_default())
     }
 
@@ -322,7 +347,12 @@ impl OpenCodeClient {
     /// The model a session currently uses: {id, providerID, variant?}.
     pub async fn session_model(&self, id: &str) -> Result<Value> {
         let v = self
-            .request(reqwest::Method::GET, &format!("/api/session/{id}"), None, None)
+            .request(
+                reqwest::Method::GET,
+                &format!("/api/session/{id}"),
+                None,
+                None,
+            )
             .await?;
         Ok(v["data"]["model"].clone())
     }
@@ -338,7 +368,11 @@ impl OpenCodeClient {
         Ok(())
     }
 
-    pub async fn session_messages(&self, session_id: &str, directory: &str) -> Result<Vec<Message>> {
+    pub async fn session_messages(
+        &self,
+        session_id: &str,
+        directory: &str,
+    ) -> Result<Vec<Message>> {
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..50 {
@@ -378,6 +412,32 @@ impl OpenCodeClient {
         Ok(summary)
     }
 
+    /// Latest `limit` messages in chronological order plus the cursor for
+    /// the next older page.
+    pub async fn session_messages_window(
+        &self,
+        session_id: &str,
+        directory: &str,
+        limit: usize,
+        before: Option<&str>,
+    ) -> Result<(Vec<Message>, Option<String>)> {
+        let path = match before {
+            Some(cursor) => {
+                format!("/api/session/{session_id}/message?limit={limit}&cursor={cursor}")
+            }
+            None => format!("/api/session/{session_id}/message?limit={limit}&order=desc"),
+        };
+        let v = self
+            .request(reqwest::Method::GET, &path, Some(directory), None)
+            .await?;
+        let mut messages: Vec<Message> = v["data"]
+            .as_array()
+            .map(|items| items.iter().filter_map(message_from_value).collect())
+            .unwrap_or_default();
+        messages.reverse();
+        Ok((messages, v["cursor"]["next"].as_str().map(str::to_string)))
+    }
+
     pub async fn create_session(&self, project: &str, title: &str) -> Result<SessionSummary> {
         let v = self
             .request(
@@ -394,18 +454,90 @@ impl OpenCodeClient {
         &self,
         session_id: &str,
         directory: &str,
-        text: &str,
-        files: Vec<Value>,
+        input: PromptInput<'_>,
     ) -> Result<()> {
+        let PromptInput {
+            text,
+            files,
+            agents,
+            skills,
+            delivery,
+        } = input;
         let mut body = json!({ "text": text });
         if !files.is_empty() {
             body["files"] = json!(files);
+        }
+        if !agents.is_empty() {
+            body["agents"] = json!(agents);
+        }
+        if !skills.is_empty() {
+            body["skills"] = json!(skills);
+        }
+        if let Some(delivery) = delivery {
+            body["delivery"] = json!(delivery);
         }
         self.request(
             reqwest::Method::POST,
             &format!("/api/session/{session_id}/prompt"),
             Some(directory),
             Some(body),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Run a session command (`/name args`) instead of a prompt.
+    pub async fn run_command(&self, session_id: &str, name: &str, text: &str) -> Result<()> {
+        self.request(
+            reqwest::Method::POST,
+            &format!("/api/session/{session_id}/command"),
+            None,
+            Some(json!({ "name": name, "text": text })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn commands(&self) -> Result<Vec<Value>> {
+        let v = self
+            .request(reqwest::Method::GET, "/api/command", None, None)
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
+    pub async fn agents(&self) -> Result<Vec<Value>> {
+        let v = self
+            .request(reqwest::Method::GET, "/api/agent", None, None)
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
+    pub async fn skills(&self) -> Result<Vec<Value>> {
+        let v = self
+            .request(reqwest::Method::GET, "/api/skill", None, None)
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Pending tool forms of a session.
+    pub async fn forms(&self, session_id: &str) -> Result<Vec<Value>> {
+        let v = self
+            .request(
+                reqwest::Method::GET,
+                &format!("/api/session/{session_id}/form"),
+                None,
+                None,
+            )
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
+    pub async fn reply_form(&self, session_id: &str, form_id: &str, answer: Value) -> Result<()> {
+        self.request(
+            reqwest::Method::POST,
+            &format!("/api/session/{session_id}/form/{form_id}/reply"),
+            None,
+            Some(json!({ "answer": answer })),
         )
         .await?;
         Ok(())
@@ -657,10 +789,10 @@ fn message_from_value(v: &Value) -> Option<Message> {
                 let data_uri = inline_data_uri(&file["data"], mime.as_deref());
                 let path = file["name"]
                     .as_str()
-                    .or_else(|| file["mention"]["path"].as_str())
-                    .or_else(|| file["source"]["uri"].as_str())
-                    .or_else(|| file["source"].as_str())
-                    .or_else(|| mime.as_deref())
+                    .or(file["mention"]["path"].as_str())
+                    .or(file["source"]["uri"].as_str())
+                    .or(file["source"].as_str())
+                    .or(mime.as_deref())
                     .unwrap_or("attachment")
                     .to_string();
                 parts.push(Part::File {
@@ -677,19 +809,21 @@ fn message_from_value(v: &Value) -> Option<Message> {
                 match part["type"].as_str() {
                     Some("text") => {
                         if let Some(text) = part["text"].as_str()
-                            && !text.is_empty() {
-                                parts.push(Part::Text {
-                                    text: text.to_string(),
-                                });
-                            }
+                            && !text.is_empty()
+                        {
+                            parts.push(Part::Text {
+                                text: text.to_string(),
+                            });
+                        }
                     }
                     Some("reasoning") => {
                         if let Some(text) = part["text"].as_str()
-                            && !text.is_empty() {
-                                parts.push(Part::Reasoning {
-                                    text: text.to_string(),
-                                });
-                            }
+                            && !text.is_empty()
+                        {
+                            parts.push(Part::Reasoning {
+                                text: text.to_string(),
+                            });
+                        }
                     }
                     Some("tool") => parts.push(tool_part(part)),
                     _ => {}
@@ -919,6 +1053,21 @@ fn normalize_event(v: &Value) -> Vec<HubEvent> {
                 })
                 .unwrap_or_default(),
         },
+        "form.created" => HubEvent::FormAsked {
+            harness,
+            session_id: session_id.to_string(),
+            form: data.get("form").cloned().unwrap_or_else(|| data.clone()),
+        },
+        "form.replied" | "form.cancelled" => HubEvent::FormResolved {
+            harness,
+            session_id: session_id.to_string(),
+            form_id: data["formID"]
+                .as_str()
+                .or_else(|| data["formId"].as_str())
+                .or_else(|| data["id"].as_str())
+                .unwrap_or_default()
+                .to_string(),
+        },
         _ => return Vec::new(),
     };
     vec![event]
@@ -979,7 +1128,10 @@ mod tests {
         assert!(buffer.push(b": heartbeat\n\n").is_empty());
         assert!(buffer.push(b"data: {\"a\":1}").is_empty());
         let frames = buffer.push(b"\n\ndata: {\"b\":2}\n\n");
-        assert_eq!(frames, vec!["{\"a\":1}".to_string(), "{\"b\":2}".to_string()]);
+        assert_eq!(
+            frames,
+            vec!["{\"a\":1}".to_string(), "{\"b\":2}".to_string()]
+        );
     }
 
     #[test]
@@ -1076,8 +1228,14 @@ mod tests {
 
     #[test]
     fn normalizes_base_urls() {
-        assert_eq!(normalize_base("http://0.0.0.0:49374/"), "http://127.0.0.1:49374");
-        assert_eq!(normalize_base("http://127.0.0.1:8080"), "http://127.0.0.1:8080");
+        assert_eq!(
+            normalize_base("http://0.0.0.0:49374/"),
+            "http://127.0.0.1:49374"
+        );
+        assert_eq!(
+            normalize_base("http://127.0.0.1:8080"),
+            "http://127.0.0.1:8080"
+        );
     }
 
     #[test]
@@ -1190,7 +1348,10 @@ mod tests {
             ["ses_grandchild".to_string()].into_iter().collect();
         let roots = root_sessions_with_running(&items, &active);
         assert_eq!(roots.len(), 1);
-        assert!(roots[0].running, "root should inherit the descendant's activity");
+        assert!(
+            roots[0].running,
+            "root should inherit the descendant's activity"
+        );
     }
 
     #[test]

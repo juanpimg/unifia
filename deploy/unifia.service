@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/Escritorio/Proyectos/UNIFIA
-ExecStart=%h/Escritorio/Proyectos/UNIFIA/target/release/unifia
+ExecStart=%h/.local/bin/unifia
 Environment=UNIFIA_PORT=3000
 # Environment=UNIFIA_TOKEN=change-me
 Restart=on-failure

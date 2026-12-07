@@ -1401,6 +1401,247 @@ svg {
   gap: 6px;
 }
 
+/* --------------------------------------------------------------------------
+   Composer menu, mentions, todos and forms
+   -------------------------------------------------------------------------- */
+
+.composer-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: var(--app-max);
+  max-height: 38vh;
+  margin: 0 auto 8px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.composer-menu__head {
+  padding: 2px 6px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.composer-menu__item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 42px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  text-align: left;
+}
+
+.composer-menu__item:active,
+.composer-menu__item.is-active {
+  background: var(--surface);
+}
+
+.composer-menu__name {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.composer-menu__desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment--text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.attachment--mention {
+  border-color: var(--border-strong);
+}
+
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.todo {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px;
+  border-radius: 8px;
+}
+
+.todo__mark {
+  flex: 0 0 auto;
+  width: 16px;
+  color: var(--faint);
+  text-align: center;
+}
+
+.todo--in_progress .todo__mark {
+  color: var(--warn);
+}
+
+.todo--completed .todo__mark {
+  color: var(--ok);
+}
+
+.todo--completed .todo__text {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+.todo__text {
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.form-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: var(--app-max);
+  margin: 0 auto 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.form-banner__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.form-banner__title {
+  font-size: 13px;
+}
+
+.form-banner__meta {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.form-banner__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 38vh;
+  overflow-y: auto;
+}
+
+.form-banner__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.form-field__label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.form-field__desc {
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+.form-field input,
+.form-field textarea,
+.form-field select {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.form-field__options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.form-field__option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12.5px;
+}
+
+.load-earlier {
+  align-self: center;
+  margin: 10px auto 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.message__actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+  opacity: 0.7;
+}
+
+.message__action {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.message__action:active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .composer__field {
   display: flex;
   align-items: flex-end;
@@ -1741,6 +1982,13 @@ svg {
   font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.subagent__cancel {
+  flex: 0 0 auto;
+  padding: 4px 6px;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 .subagent__time {

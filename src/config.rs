@@ -15,12 +15,73 @@ pub struct Config {
     /// cookie carrying it.
     pub access_token: Option<String>,
     pub default_project: String,
+    /// PEM certificate chain and key for HTTPS (`UNIFIA_TLS_CERT` / `_KEY`).
+    pub tls_cert: Option<PathBuf>,
+    pub tls_key: Option<PathBuf>,
+    /// Spawn a private `dsh web` host instead of using the running one.
+    pub dsh_host: bool,
 }
 
 fn home() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+fn state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/state"))
+        .join("unifia")
+}
+
+/// Token persisted for this user, created on first use (mode 0600).
+fn load_or_create_token() -> Option<String> {
+    let path = state_dir().join("token");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let token = existing.trim();
+        if !token.is_empty() {
+            return Some(token.to_string());
+        }
+    }
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let token: String = (0..32)
+        .map(|_| {
+            const ALPHABET: &[u8] =
+                b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+            ALPHABET[rng.r#gen_range(0..ALPHABET.len())] as char
+        })
+        .collect();
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    use std::io::Write;
+    let mut file = options.open(&path).ok()?;
+    file.write_all(token.as_bytes()).ok()?;
+    Some(token)
+}
+
+/// The access token to use for URLs and QR codes: explicit env or stored one.
+pub fn public_token() -> Option<String> {
+    match std::env::var("UNIFIA_TOKEN") {
+        Ok(token) if !token.is_empty() => Some(token),
+        _ => std::fs::read_to_string(state_dir().join("token"))
+            .ok()
+            .map(|token| token.trim().to_string())
+            .filter(|token| !token.is_empty()),
+    }
+}
+
+fn truthy(name: &str) -> bool {
+    std::env::var(name)
+        .map(|value| !value.is_empty() && value != "0" && value != "false")
+        .unwrap_or(false)
 }
 
 impl Config {
@@ -38,14 +99,27 @@ impl Config {
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|_| "/".to_string())
         });
+        // Access is token-protected by default; the token persists so phone
+        // cookies stay valid. UNIFIA_NO_AUTH=1 disables it entirely.
+        let access_token = if truthy("UNIFIA_NO_AUTH") {
+            None
+        } else {
+            match std::env::var("UNIFIA_TOKEN") {
+                Ok(token) if !token.is_empty() => Some(token),
+                _ => load_or_create_token(),
+            }
+        };
         Self {
             host,
             port,
             opencode_url: std::env::var("UNIFIA_OPENCODE_URL").ok(),
             opencode_password: std::env::var("UNIFIA_OPENCODE_PASSWORD").ok(),
             dsh_home,
-            access_token: std::env::var("UNIFIA_TOKEN").ok().filter(|t| !t.is_empty()),
+            access_token,
             default_project,
+            tls_cert: std::env::var_os("UNIFIA_TLS_CERT").map(PathBuf::from),
+            tls_key: std::env::var_os("UNIFIA_TLS_KEY").map(PathBuf::from),
+            dsh_host: truthy("UNIFIA_DSH_HOST"),
         }
     }
 }

@@ -93,6 +93,22 @@ pub struct SessionDetail {
     pub messages: Vec<Message>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal: Option<GoalState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub todos: Vec<TodoItem>,
+    /// True when older messages exist before this window.
+    #[serde(default)]
+    pub has_more: bool,
+    /// Opaque cursor for the next older page (`?before=`).
+    #[serde(rename = "nextBefore", skip_serializing_if = "Option::is_none")]
+    pub next_before: Option<String>,
+}
+
+/// One entry of an agent's todo list.
+#[derive(Debug, Clone, Serialize)]
+pub struct TodoItem {
+    pub content: String,
+    /// pending | in_progress | completed
+    pub status: String,
 }
 
 /// One selectable model in the composer picker.
@@ -186,10 +202,7 @@ impl GoalState {
             phase: goal["phase"].as_str()?.to_string(),
             max_goal_rounds: goal["maxGoalRounds"].as_u64().unwrap_or(0),
             rounds_started: data["roundsStarted"].as_u64().unwrap_or(0),
-            blocked_reason: goal
-                .get("blockedReason")
-                .filter(|v| !v.is_null())
-                .cloned(),
+            blocked_reason: goal.get("blockedReason").filter(|v| !v.is_null()).cloned(),
             created_at: data["createdAt"].as_i64().unwrap_or_default(),
             updated_at: data["updatedAt"].as_i64().unwrap_or_default(),
             activation: None,
@@ -208,10 +221,7 @@ impl GoalState {
             phase: view["phase"].as_str()?.to_string(),
             max_goal_rounds: view["maxGoalRounds"].as_u64().unwrap_or(0),
             rounds_started: view["roundsStarted"].as_u64().unwrap_or(0),
-            blocked_reason: view
-                .get("blockedReason")
-                .filter(|v| !v.is_null())
-                .cloned(),
+            blocked_reason: view.get("blockedReason").filter(|v| !v.is_null()).cloned(),
             created_at: view["createdAt"].as_i64().unwrap_or_default(),
             updated_at: view["updatedAt"].as_i64().unwrap_or_default(),
             activation: view["activation"].as_str().map(str::to_string),
@@ -298,6 +308,18 @@ pub enum HubEvent {
         request_id: String,
         action: String,
         resources: Vec<String>,
+    },
+    #[serde(rename = "form.asked", rename_all = "camelCase")]
+    FormAsked {
+        harness: String,
+        session_id: String,
+        form: Value,
+    },
+    #[serde(rename = "form.resolved", rename_all = "camelCase")]
+    FormResolved {
+        harness: String,
+        session_id: String,
+        form_id: String,
     },
     #[serde(rename = "error", rename_all = "camelCase")]
     Error {

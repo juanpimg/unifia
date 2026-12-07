@@ -9,7 +9,9 @@
 //!   dsh's own credential store to the child environment.
 
 use crate::events::EventBus;
-use crate::model::{GoalState, HubEvent, Message, Part, SessionDetail, SessionSummary, SubagentInfo};
+use crate::model::{
+    GoalState, HubEvent, Message, Part, SessionDetail, SessionSummary, SubagentInfo, TodoItem,
+};
 use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -100,7 +102,14 @@ impl DshReader {
     /// `running` is true while a dsh process holds the session lock.
     pub async fn list(&self) -> Result<Vec<SessionSummary>> {
         let home = self.home.clone();
-        let cached: Vec<(PathBuf, SystemTime, u64, SessionSummary, i64, Option<String>)> = {
+        let cached: Vec<(
+            PathBuf,
+            SystemTime,
+            u64,
+            SessionSummary,
+            i64,
+            Option<String>,
+        )> = {
             let cache = self.cache.lock().expect("dsh cache poisoned");
             cache
                 .iter()
@@ -201,12 +210,17 @@ impl DshReader {
         Ok(index.get(session_id).cloned())
     }
 
-    pub async fn detail(&self, session_id: &str) -> Result<Option<SessionDetail>> {
+    pub async fn detail(
+        &self,
+        session_id: &str,
+        limit: Option<usize>,
+        before: usize,
+    ) -> Result<Option<SessionDetail>> {
         let Some(path) = self.resolve_path(session_id).await? else {
             return Ok(None);
         };
         let id = session_id.to_string();
-        let detail = tokio::task::spawn_blocking(move || read_detail(&path, &id))
+        let detail = tokio::task::spawn_blocking(move || read_detail(&path, &id, limit, before))
             .await
             .context("dsh read task panicked")??;
         Ok(Some(detail))
@@ -416,21 +430,22 @@ impl DshRunner {
                 }
                 "thinking" => {
                     if let Some(text) = event["text"].as_str()
-                        && !text.is_empty() {
-                            bus.publish(HubEvent::MessageStarted {
-                                harness: "dsh".to_string(),
-                                session_id: key.clone(),
-                                message_id: message_id.clone(),
-                                role: "assistant".to_string(),
-                            });
-                            bus.publish(HubEvent::MessageDelta {
-                                harness: "dsh".to_string(),
-                                session_id: key.clone(),
-                                message_id: message_id.clone(),
-                                part: "reasoning".to_string(),
-                                delta: text.to_string(),
-                            });
-                        }
+                        && !text.is_empty()
+                    {
+                        bus.publish(HubEvent::MessageStarted {
+                            harness: "dsh".to_string(),
+                            session_id: key.clone(),
+                            message_id: message_id.clone(),
+                            role: "assistant".to_string(),
+                        });
+                        bus.publish(HubEvent::MessageDelta {
+                            harness: "dsh".to_string(),
+                            session_id: key.clone(),
+                            message_id: message_id.clone(),
+                            part: "reasoning".to_string(),
+                            delta: text.to_string(),
+                        });
+                    }
                 }
                 "text" => {
                     if let Some(text) = event["text"].as_str() {
@@ -471,8 +486,12 @@ impl DshRunner {
                         message_id: message_id.clone(),
                         call_id: event["callId"].as_str().unwrap_or_default().to_string(),
                         name: event["tool"].as_str().unwrap_or("").to_string(),
-                        status: if status == "error" { "error" } else { "completed" }
-                            .to_string(),
+                        status: if status == "error" {
+                            "error"
+                        } else {
+                            "completed"
+                        }
+                        .to_string(),
                         output: event["result"].as_str().map(str::to_string),
                         metadata: if event["metadata"].is_null() {
                             None
@@ -565,9 +584,10 @@ fn dsh_binary() -> String {
 /// Read a credential stored in dsh's own credential file (or the environment).
 fn credential(name: &str) -> Option<String> {
     if let Ok(value) = std::env::var(name)
-        && !value.is_empty() {
-            return Some(value);
-        }
+        && !value.is_empty()
+    {
+        return Some(value);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let raw = std::fs::read(home.join(".dsh/.credentials.yaml")).ok()?;
     let parsed: serde_yaml::Value = serde_yaml::from_slice(&raw).ok()?;
@@ -620,7 +640,14 @@ fn open_log(path: &Path) -> Result<impl BufRead> {
 /// parsed; everything else is skipped by a substring test before JSON parsing.
 fn scan_sessions(
     home: &Path,
-    cached: Vec<(PathBuf, SystemTime, u64, SessionSummary, i64, Option<String>)>,
+    cached: Vec<(
+        PathBuf,
+        SystemTime,
+        u64,
+        SessionSummary,
+        i64,
+        Option<String>,
+    )>,
 ) -> Result<Vec<(PathBuf, Scanned)>> {
     let cached: HashMap<PathBuf, (SystemTime, u64, SessionSummary, i64, Option<String>)> = cached
         .into_iter()
@@ -632,14 +659,26 @@ fn scan_sessions(
         let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
         let size = meta.len();
         if let Some((cmtime, csize, summary, depth, parent)) = cached.get(&path)
-            && *cmtime == mtime && *csize == size {
-                out.push((path, Scanned { summary: summary.clone(), depth: *depth, parent: parent.clone() }));
-                continue;
-            }
+            && *cmtime == mtime
+            && *csize == size
+        {
+            out.push((
+                path,
+                Scanned {
+                    summary: summary.clone(),
+                    depth: *depth,
+                    parent: parent.clone(),
+                },
+            ));
+            continue;
+        }
         match scan_one(&path, &meta) {
             Ok(scanned) => out.push((path, scanned)),
             Err(err) => {
-                tracing::warn!("skipping unreadable dsh session {}: {err:#}", path.display());
+                tracing::warn!(
+                    "skipping unreadable dsh session {}: {err:#}",
+                    path.display()
+                );
             }
         }
     }
@@ -701,20 +740,22 @@ fn scan_one(path: &Path, meta: &std::fs::Metadata) -> Result<Scanned> {
         }
         if line.contains("\"session/title\"") {
             if let Ok(v) = serde_json::from_str::<Value>(&line)
-                && let Some(t) = v["data"]["title"].as_str() {
-                    title = t.to_string();
-                }
-        } else if line.contains("\"working-directory/change\"")
-            && let Ok(v) = serde_json::from_str::<Value>(&line) {
-                let data = &v["data"];
-                if let Some(dir) = data["directory"]
-                    .as_str()
-                    .or_else(|| data["cwd"].as_str())
-                    .or_else(|| data["workingDirectory"].as_str())
-                {
-                    project = dir.to_string();
-                }
+                && let Some(t) = v["data"]["title"].as_str()
+            {
+                title = t.to_string();
             }
+        } else if line.contains("\"working-directory/change\"")
+            && let Ok(v) = serde_json::from_str::<Value>(&line)
+        {
+            let data = &v["data"];
+            if let Some(dir) = data["directory"]
+                .as_str()
+                .or_else(|| data["cwd"].as_str())
+                .or_else(|| data["workingDirectory"].as_str())
+            {
+                project = dir.to_string();
+            }
+        }
     }
     let header = header.ok_or_else(|| anyhow!("missing session header"))?;
     let id = header["id"].as_str().unwrap_or_default().to_string();
@@ -747,7 +788,12 @@ fn scan_one(path: &Path, meta: &std::fs::Metadata) -> Result<Scanned> {
     })
 }
 
-fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
+fn read_detail(
+    path: &Path,
+    session_id: &str,
+    limit: Option<usize>,
+    before: usize,
+) -> Result<SessionDetail> {
     let reader = open_log(path)?;
     let mut header = Value::Null;
     let mut title = String::new();
@@ -755,6 +801,7 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
     let mut messages: Vec<Message> = Vec::new();
     let mut tool_index: HashMap<String, (usize, usize)> = HashMap::new();
     let mut goal: Option<GoalState> = None;
+    let mut todos: Vec<TodoItem> = Vec::new();
     let mut seq = 0i64;
     for line in reader.lines() {
         let line = line?;
@@ -847,7 +894,11 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
                         }) = messages[*mi].parts.get_mut(*pi)
                         {
                             *s = status.to_string();
-                            *o = if output.is_empty() { None } else { Some(output) };
+                            *o = if output.is_empty() {
+                                None
+                            } else {
+                                Some(output)
+                            };
                             if metadata.is_some() {
                                 *m = metadata;
                             }
@@ -865,7 +916,11 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
                             name: "tool".to_string(),
                             status: status.to_string(),
                             input: None,
-                            output: if output.is_empty() { None } else { Some(output) },
+                            output: if output.is_empty() {
+                                None
+                            } else {
+                                Some(output)
+                            },
                             metadata,
                             files: Vec::new(),
                         }],
@@ -875,6 +930,26 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
             "goal/change" => {
                 goal = GoalState::from_change(data);
             }
+            "todo/write" => {
+                todos = data["todos"]
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| {
+                                Some(TodoItem {
+                                    content: item["content"].as_str()?.to_string(),
+                                    status: item["status"]
+                                        .as_str()
+                                        .unwrap_or("pending")
+                                        .to_string(),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            "turn/start" => todos.clear(),
             _ => {}
         }
     }
@@ -885,6 +960,13 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
         project = header["cwd"].as_str().unwrap_or_default().to_string();
     }
     let meta = std::fs::metadata(path)?;
+    // Window from the end: `before` messages are skipped from the tail.
+    let total = messages.len();
+    let end = total.saturating_sub(before);
+    let start = limit.map(|limit| end.saturating_sub(limit)).unwrap_or(0);
+    let window_len = end - start;
+    let next_before = (start > 0).then(|| (before + window_len).to_string());
+    let messages: Vec<Message> = messages.into_iter().skip(start).take(window_len).collect();
     Ok(SessionDetail {
         session: SessionSummary {
             id: session_id.to_string(),
@@ -902,6 +984,9 @@ fn read_detail(path: &Path, session_id: &str) -> Result<SessionDetail> {
         },
         messages,
         goal,
+        todos,
+        has_more: start > 0,
+        next_before,
     })
 }
 
@@ -955,25 +1040,31 @@ fn content_parts(content: &Value) -> Vec<Part> {
         match block["type"].as_str() {
             Some("text") => {
                 if let Some(text) = block["text"].as_str()
-                    && !text.is_empty() {
-                        parts.push(Part::Text {
-                            text: text.to_string(),
-                        });
-                    }
+                    && !text.is_empty()
+                {
+                    parts.push(Part::Text {
+                        text: text.to_string(),
+                    });
+                }
             }
             Some("reasoning") => {
                 if let Some(text) = block["text"].as_str()
-                    && !text.is_empty() {
-                        parts.push(Part::Reasoning {
-                            text: text.to_string(),
-                        });
-                    }
+                    && !text.is_empty()
+                {
+                    parts.push(Part::Reasoning {
+                        text: text.to_string(),
+                    });
+                }
             }
             Some("tool-call") => {
                 let raw = block["arguments"].as_str().unwrap_or_default();
-                let input = serde_json::from_str::<Value>(raw)
-                    .ok()
-                    .or_else(|| if raw.is_empty() { None } else { Some(Value::String(raw.to_string())) });
+                let input = serde_json::from_str::<Value>(raw).ok().or_else(|| {
+                    if raw.is_empty() {
+                        None
+                    } else {
+                        Some(Value::String(raw.to_string()))
+                    }
+                });
                 parts.push(Part::Tool {
                     call_id: block["id"].as_str().unwrap_or_default().to_string(),
                     name: block["name"].as_str().unwrap_or("tool").to_string(),
@@ -1004,8 +1095,6 @@ fn content_parts(content: &Value) -> Vec<Part> {
     }
     parts
 }
-
-
 
 #[cfg(test)]
 mod tests {
