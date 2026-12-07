@@ -60,6 +60,8 @@
     todos: [],
     forms: [],
     notifications: false,
+    server: 'local',
+    nodes: [],
     rate: { deltas: [], value: 0, exactUntil: 0 },
     paging: { hasMore: false, nextBefore: null, loading: false },
     goal: { goal: null, live: false, detail: null },
@@ -220,7 +222,12 @@
   // 2. API helper
   // =========================================================================
 
-  async function api(path, { method = 'GET', body, signal } = {}) {
+  function apiBase() {
+    return store.server === 'local' ? '' : `/remote/${encodeURIComponent(store.server)}`;
+  }
+
+  async function api(path, { method = 'GET', body, signal, local = false } = {}) {
+    const url = local || !path.startsWith('/api/') ? path : `${apiBase()}${path}`;
     const options = { method, signal, headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
@@ -228,7 +235,7 @@
     }
     let response;
     try {
-      response = await fetch(path, options);
+      response = await fetch(url, options);
     } catch (error) {
       if (error && error.name === 'AbortError') throw error;
       throw new Error('Cannot reach Unifia. Check your connection.');
@@ -297,6 +304,9 @@
     ui.stopBtn = document.getElementById('stop-btn');
     ui.drawerBackdrop = document.getElementById('drawer-backdrop');
     ui.drawer = document.getElementById('drawer');
+    ui.serverRow = document.getElementById('server-row');
+    ui.serverSelect = document.getElementById('server-select');
+    ui.serverBadge = document.getElementById('server-badge');
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
     ui.searchInput = document.getElementById('session-search');
@@ -373,6 +383,7 @@
     setConnection('connecting');
     connectEvents();
     loadStatus();
+    loadNodes();
     loadProjects();
     loadSessions();
     setInterval(refreshRelativeTimes, 60_000);
@@ -445,6 +456,49 @@
       });
       updateNewSessionCreateState();
     }
+  }
+
+  async function loadNodes() {
+    try {
+      const data = await api('/api/nodes', { local: true });
+      store.nodes = data && Array.isArray(data.nodes) ? data.nodes : [];
+    } catch {
+      store.nodes = [];
+    }
+    renderServerSelect();
+  }
+
+  function renderServerSelect() {
+    ui.serverRow.hidden = store.nodes.length === 0;
+    ui.serverSelect.replaceChildren(
+      h('option', { value: 'local' }, 'This device'),
+      ...store.nodes.map((node) => h('option', { value: node.name }, node.name))
+    );
+    ui.serverSelect.value = store.server;
+  }
+
+  function switchServer(name) {
+    if (name === store.server) return;
+    store.server = name;
+    store.active = null;
+    store.messages = [];
+    store.permission = null;
+    store.forms = [];
+    store.todos = [];
+    store.expandedProjects.clear();
+    resetDock();
+    renderMessages();
+    renderHeader();
+    renderDock();
+    renderForms();
+    renderComposer();
+    closeDrawer({ restoreFocus: false });
+    connectEvents();
+    loadStatus();
+    loadProjects();
+    loadSessions();
+    renderServerSelect();
+    showToast(name === 'local' ? 'Viewing this device' : `Viewing ${name}`, 'info');
   }
 
   async function loadProjects() {
@@ -817,6 +871,8 @@
     ui.appTitle.textContent = title;
     ui.appTitle.title = active ? title : '';
     document.title = active ? `${title} · ${APP_TITLE}` : APP_TITLE;
+    ui.serverBadge.hidden = store.server === 'local';
+    ui.serverBadge.textContent = store.server === 'local' ? '' : store.server;
     if (active) {
       ui.harnessBadge.hidden = false;
       ui.harnessBadge.textContent = HARNESS_LABEL[active.harness] || active.harness || 'session';
@@ -983,7 +1039,7 @@
   let draftTimer = null;
 
   function draftKey(session) {
-    return `unifia.draft.${session.harness}:${session.id}`;
+    return `unifia.draft.${store.server}.${session.harness}:${session.id}`;
   }
 
   function readDraft(session) {
@@ -3172,7 +3228,7 @@
     }
 
     setConnection(store.stream.everConnected ? 'reconnecting' : 'connecting');
-    const source = new EventSource('/api/events');
+    const source = new EventSource(`${apiBase()}/api/events`);
     store.stream.source = source;
 
     source.onopen = () => {
@@ -3617,6 +3673,7 @@
 
   function bindEvents() {
     ui.menuBtn.addEventListener('click', openDrawer);
+    ui.serverSelect.addEventListener('change', () => switchServer(ui.serverSelect.value));
     ui.drawerClose.addEventListener('click', () => closeDrawer());
     ui.drawerBackdrop.addEventListener('click', () => closeDrawer());
 

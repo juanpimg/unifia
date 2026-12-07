@@ -51,7 +51,20 @@ unifia qr --port 3000 --host 192.0.2.10
 unifia qr --plain    # plain half blocks instead of ANSI colors
 ```
 
-### Configuration (environment)
+### Several machines
+
+One hub can aggregate others: run Unifia on every machine, then on the others
+
+```sh
+unifia join http://<master>:3000 --token <master-token>
+```
+
+The master gets a **server picker** in the drawer and proxies each node's API
+(including the event stream) over Tailscale, injecting the node token
+server-side. See [docs/connect-machines.md](docs/connect-machines.md) for the
+full walkthrough and a ready-to-paste agent prompt.
+
+## Configuration (environment)
 
 | Variable | Default | Meaning |
 |---|---|---|

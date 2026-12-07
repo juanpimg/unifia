@@ -4,6 +4,13 @@ All notable changes to Unifia are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Multi-machine support: a master hub can register other Unifia nodes
+  (`unifia join`), proxy their API (including SSE) and switch between them
+  from a server picker in the UI.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

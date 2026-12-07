@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CHROME = "/usr/bin/google-chrome-stable";
-const FPS = 30;
-const DURATION = 24;
+const TL = JSON.parse(fs.readFileSync(path.join(ROOT, "timeline.json"), "utf8"));
+const FPS = TL.fps;
+const DURATION = TL.duration;
 const WIDTH = 1920;
 const HEIGHT = 1080;
 

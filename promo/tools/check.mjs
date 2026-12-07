@@ -26,7 +26,7 @@ const page = await browser.newPage();
 await page.goto(`http://127.0.0.1:${server.address().port}/src/index.html?lang=en`, { waitUntil: "networkidle0" });
 await page.waitForFunction("window.READY === true");
 
-const times = [0.5, 2, 3, 5, 8, 10, 12, 13.5, 14.5, 15.5, 16.5, 18, 20, 21, 23];
+const times = [0.5, 1.5, 2.5, 4, 6, 8, 9.5, 10.4, 10.8, 11.5, 12.5, 13.2, 14, 15, 16.5, 17.5, 19];
 for (const t of times) {
   const info = await page.evaluate((tt) => {
     window.seek(tt);

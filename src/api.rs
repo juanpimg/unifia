@@ -9,13 +9,16 @@ use crate::model::{
 };
 use crate::opencode::OpenCodeClient;
 use anyhow::anyhow;
-use axum::extract::{Path, Query, Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{Path, Query, RawQuery, Request, State};
+use axum::http::Method;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
+use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +34,8 @@ pub struct AppState {
     pub dsh_web: Option<Arc<crate::dsh_web::DshWebClient>>,
     /// True when the hub spawned its own dsh host instead of using the user's.
     pub dsh_host_private: bool,
+    /// Remote Unifia nodes this master aggregates.
+    pub nodes: Arc<crate::nodes::Nodes>,
     pub bus: Arc<EventBus>,
     pub drafts: Mutex<HashMap<String, SessionSummary>>,
     pub dsh_version: Option<String>,
@@ -67,6 +72,10 @@ impl AppError {
     fn unavailable(message: impl Into<String>) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, message)
     }
+
+    fn bad_gateway(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_GATEWAY, message)
+    }
 }
 
 impl From<anyhow::Error> for AppError {
@@ -99,6 +108,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{harness}/{id}/forms/{form_id}", post(reply_form))
         .route("/sessions/{harness}/{id}/models", get(list_models))
         .route("/sessions/{harness}/{id}/model", post(switch_model))
+        .route("/nodes", get(nodes_list))
+        .route("/nodes/join", post(nodes_join))
+        .route("/nodes/{name}", axum::routing::delete(nodes_remove))
         .route("/sessions/{harness}/{id}/abort", post(abort_session))
         .route(
             "/sessions/{harness}/{id}/permission/{request_id}",
@@ -109,6 +121,7 @@ pub fn router(state: Arc<AppState>) -> Router {
 
     let protected = Router::new()
         .nest("/api", api)
+        .route("/remote/{node}/api/{*path}", any(proxy_node))
         .route("/", get(index))
         .route("/app.css", get(css))
         .route("/app.js", get(js))
@@ -971,6 +984,104 @@ async fn reply_form(
     let answer = body.get("answer").cloned().unwrap_or(body);
     client.reply_form(&id, &form_id, answer).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+async fn nodes_list(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "nodes": state.nodes.list() }))
+}
+
+#[derive(Deserialize)]
+struct JoinBody {
+    name: Option<String>,
+    url: String,
+    token: Option<String>,
+}
+
+async fn nodes_join(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<JoinBody>,
+) -> Result<Json<Value>, AppError> {
+    let node = state
+        .nodes
+        .join(
+            body.name.as_deref(),
+            &body.url,
+            body.token.as_deref().unwrap_or(""),
+        )
+        .await?;
+    Ok(Json(json!({ "node": node })))
+}
+
+async fn nodes_remove(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    if !state.nodes.remove(&name)? {
+        return Err(AppError::not_found(format!("unknown node '{name}'")));
+    }
+    Ok(Json(json!({ "removed": true })))
+}
+
+/// Transparent proxy to a registered node: `/remote/<node>/api/<path>`.
+/// The master's own auth already guarded this route; the node token is
+/// injected here so it never reaches the browser.
+async fn proxy_node(
+    State(state): State<Arc<AppState>>,
+    Path((node, path)): Path<(String, String)>,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let target = state
+        .nodes
+        .get(&node)
+        .ok_or_else(|| AppError::not_found(format!("unknown node '{node}'")))?;
+    let mut url = format!("{}/api/{}", target.url.trim_end_matches("/"), path);
+    if let Some(query) = query.filter(|query| !query.is_empty()) {
+        url.push('?');
+        url.push_str(&query);
+    }
+    let method = reqwest::Method::from_bytes(method.as_str().as_bytes())
+        .map_err(|_| AppError::bad_request("unsupported method"))?;
+    let mut request = state.nodes.http().request(method, &url).header(
+        reqwest::header::COOKIE,
+        format!("unifia_token={}", target.token),
+    );
+    for name in [header::CONTENT_TYPE, header::ACCEPT] {
+        if let Some(value) = headers.get(&name)
+            && let Ok(text) = value.to_str()
+        {
+            request = request.header(name.as_str(), text);
+        }
+    }
+    if !body.is_empty() {
+        request = request.body(body);
+    }
+    let upstream = request
+        .send()
+        .await
+        .map_err(|err| AppError::bad_gateway(format!("node '{node}' unreachable: {err}")))?;
+    let status = upstream.status();
+    let content_type = upstream
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .cloned();
+    let stream = upstream
+        .bytes_stream()
+        .map(|chunk| chunk.map_err(std::io::Error::other));
+    let mut response = Response::new(Body::from_stream(stream));
+    *response.status_mut() =
+        StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    if let Some(content_type) = content_type
+        && let Ok(value) = HeaderValue::from_bytes(content_type.as_bytes())
+    {
+        response.headers_mut().insert(header::CONTENT_TYPE, value);
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
 }
 
 async fn subagents(

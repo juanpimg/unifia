@@ -20,66 +20,15 @@
       <span class="hud__num" id="hud-num">0</span>
     </div>
 
-    <!-- ============ OpenCode panel ============ -->
+    <!-- ============ real UI panels ============ -->
+    <div class="panel-label panel-label--oc" id="oc-label">OpenCode</div>
     <section class="panel panel--oc" id="panel-oc">
-      <header class="panel__head">
-        <span class="panel__glyph panel__glyph--oc">OC</span>
-        <span class="panel__name">OpenCode</span>
-        <span class="panel__addr">localhost:4096</span>
-        <span class="panel__dots">•••</span>
-      </header>
-      <div class="tabs" id="oc-tabs">
-        <span class="tab is-on">Fix SSE replay</span>
-        <span class="tab">axum routes</span>
-        <span class="tab">unifia.rs</span>
-      </div>
-      <div class="chat">
-        <div class="msg msg--user">SSE events replay twice after reconnect</div>
-        <div class="msg msg--bot">
-          <div class="msg__who">OpenCode</div>
-          <div class="line w85"></div>
-          <div class="line w60"></div>
-          <pre class="code">GET /api/event
-Last-Event-ID: 42</pre>
-        </div>
-        <div class="working" id="oc-working"><span class="spinner"></span> Working<span class="dots">…</span></div>
-      </div>
-      <footer class="composer">
-        <span class="composer__text" id="oc-input">Ask OpenCode…</span>
-        <span class="composer__caret"></span>
-        <span class="composer__send">↑</span>
-      </footer>
+      <img class="panel__shot" id="oc-shot" src="./assets/ui/opencode-en-1.png" alt="OpenCode UI">
     </section>
 
-    <!-- ============ DeepSeek panel ============ -->
+    <div class="panel-label panel-label--ds" id="ds-label">DeepSeek Harness</div>
     <section class="panel panel--ds" id="panel-ds">
-      <header class="panel__head">
-        <span class="panel__glyph panel__glyph--ds">DS</span>
-        <span class="panel__name">DeepSeek</span>
-        <span class="panel__addr">chat.deepseek.com</span>
-        <span class="panel__dots">•••</span>
-      </header>
-      <div class="tabs" id="ds-tabs">
-        <span class="tab is-on">zstd reader</span>
-        <span class="tab">token auth</span>
-        <span class="tab">goal rounds</span>
-      </div>
-      <div class="chat">
-        <div class="msg msg--user">Refactor the dsh session reader</div>
-        <div class="msg msg--bot">
-          <div class="msg__who">DeepSeek</div>
-          <div class="line w70"></div>
-          <div class="line w90"></div>
-          <pre class="code">session.v4.jsonl.zstd
-→ decode → events</pre>
-        </div>
-        <div class="working" id="ds-working"><span class="spinner"></span> Working<span class="dots">…</span></div>
-      </div>
-      <footer class="composer">
-        <span class="composer__text" id="ds-input">Message DeepSeek…</span>
-        <span class="composer__caret"></span>
-        <span class="composer__send">↑</span>
-      </footer>
+      <img class="panel__shot" id="ds-shot" src="./assets/ui/dsh-1.png" alt="DeepSeek Harness UI">
     </section>
 
     <!-- ============ chaos bits ============ -->

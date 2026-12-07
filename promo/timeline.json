@@ -1,14 +1,14 @@
 {
   "fps": 30,
-  "duration": 24,
+  "duration": 19.5,
   "beats": {
     "intro": 0.0,
-    "switching": 2.6,
-    "chaos": 9.6,
-    "cut": 13.2,
-    "merge": 13.9,
-    "calm": 17.6,
-    "endcard": 20.4,
-    "end": 24.0
+    "switching": 1.7,
+    "chaos": 7.3,
+    "cut": 10.5,
+    "merge": 11.0,
+    "calm": 13.9,
+    "endcard": 16.3,
+    "end": 19.5
   }
 }

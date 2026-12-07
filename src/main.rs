@@ -6,6 +6,7 @@ mod dsh;
 mod dsh_web;
 mod events;
 mod model;
+mod nodes;
 mod opencode;
 mod qr;
 
@@ -23,10 +24,11 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("qr") => return qr::run(&args[1..]),
+        Some("join") => return join_command(&args[1..]).await,
         Some("help") | Some("-h") | Some("--help") => {
             println!(
                 "unifia {}\n\n\
-                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia help         esta ayuda\n\n\
+                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia help         esta ayuda\n\n\
                  El hub escucha en 0.0.0.0:8080 por defecto (UNIFIA_HOST / UNIFIA_PORT).",
                 env!("CARGO_PKG_VERSION")
             );
@@ -102,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
         None => tracing::warn!("dsh web not found; dsh goals will be read-only"),
     }
 
+    let nodes = Arc::new(nodes::Nodes::load(config::config_dir().join("nodes.json"))?);
     let state = Arc::new(api::AppState {
         config: config.clone(),
         opencode: opencode.clone(),
@@ -109,6 +112,7 @@ async fn main() -> anyhow::Result<()> {
         runner,
         dsh_web,
         dsh_host_private,
+        nodes,
         bus,
         drafts: Default::default(),
         dsh_version,
@@ -196,4 +200,66 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
+}
+
+/// `unifia join <master-url> --token <master-token> [--name N] [--url URL]`:
+/// register this hub as a node of another one.
+async fn join_command(args: &[String]) -> anyhow::Result<()> {
+    let mut master: Option<String> = None;
+    let mut token: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut url: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--token" => token = it.next().cloned(),
+            "--name" => name = it.next().cloned(),
+            "--url" => url = it.next().cloned(),
+            other if master.is_none() => master = Some(other.to_string()),
+            other => anyhow::bail!("unexpected argument '{other}'"),
+        }
+    }
+    let master = master.ok_or_else(|| {
+        anyhow::anyhow!(
+            "usage: unifia join <master-url> --token <master-token> [--name N] [--url URL]"
+        )
+    })?;
+    let token = token
+        .or_else(|| std::env::var("UNIFIA_MASTER_TOKEN").ok())
+        .ok_or_else(|| {
+            anyhow::anyhow!("pass --token <master-token> (the master's access token)")
+        })?;
+    let port = qr::detect_port()
+        .or_else(|| {
+            std::env::var("UNIFIA_PORT")
+                .ok()
+                .and_then(|port| port.parse().ok())
+        })
+        .unwrap_or(8080);
+    let host = qr::candidate_hosts()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let url = url.unwrap_or_else(|| format!("http://{host}:{port}"));
+    let node_token = config::public_token().unwrap_or_default();
+    let name = name.or_else(|| {
+        std::fs::read_to_string("/etc/hostname")
+            .ok()
+            .map(|host| host.trim().to_string())
+    });
+    let client = reqwest::Client::new();
+    let response = client
+        .post(format!("{}/api/nodes/join", master.trim_end_matches('/')))
+        .query(&[("token", token.as_str())])
+        .json(&serde_json::json!({ "name": name, "url": url, "token": node_token }))
+        .send()
+        .await
+        .context("connecting to the master")?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        anyhow::bail!("the master answered {status}: {text}");
+    }
+    println!("Joined {master}: {text}");
+    Ok(())
 }

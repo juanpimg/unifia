@@ -25,6 +25,7 @@
       <div class="app-bar__center">
         <h1 class="app-bar__title" id="app-title">Unifia</h1>
         <span class="badge" id="harness-badge" hidden></span>
+        <span class="badge badge--server" id="server-badge" hidden></span>
       </div>
       <div class="conn" id="connection" data-state="connecting" role="status" aria-live="polite" aria-label="Connection: connecting">
         <span class="conn__dot" aria-hidden="true"></span>
@@ -198,6 +199,13 @@
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
       New session
     </button>
+
+    <div class="drawer__server" id="server-row" hidden>
+      <label class="select-chip select-chip--server">
+        <span class="sr-only">Server</span>
+        <select id="server-select" aria-label="Server"></select>
+      </label>
+    </div>
 
     <div class="drawer__search">
       <div class="search-field">

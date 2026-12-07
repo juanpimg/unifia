@@ -123,42 +123,42 @@ while t < B["cut"]:
     i += 1
 
 # ---------- typing clusters ----------
-t = 3.0
-gap = 0.95
-while t < 12.9:
+t = 2.0
+gap = 0.8
+while t < 10.2:
     for k in range(5):
-        place(t + k * 0.045, click(1000 + rng.random() * 500, 0.025, 160), gain=0.06 + 0.05 * (t / 13), pan=rng.uniform(-0.5, 0.5))
-    gap = max(0.32, gap * 0.92)
+        place(t + k * 0.045, click(1000 + rng.random() * 500, 0.025, 160), gain=0.06 + 0.05 * (t / 10.5), pan=rng.uniform(-0.5, 0.5))
+    gap = max(0.3, gap * 0.9)
     t += gap
 
 # ---------- chaos extras ----------
-for w in (9.9, 10.7, 11.5):
+for w in (7.6, 8.3, 9.0):
     place(w, bell(880, 0.5, 8), gain=0.11, pan=0.2)
     place(w + 0.12, bell(1320, 0.45, 9), gain=0.08, pan=-0.2)
 
 t = B["chaos"]
 while t < B["cut"]:
-    place(t, sine(58, 0.18) * env_exp(0.18, 22), gain=0.30)
-    t += 0.5
+    place(t, sine(58, 0.16) * env_exp(0.16, 24), gain=0.30)
+    t += 0.42
 
 # riser into the cut
 riser_d = 0.9
 place(B["cut"] - riser_d, whoosh(riser_d, 300, 3500, rise=True), gain=0.30)
 
 # ---------- merge riser ----------
-merge_riser_d = 1.5
+IMPACT = B["merge"] + 1.85
+merge_riser_d = IMPACT - B["merge"]
 place(B["merge"], whoosh(merge_riser_d, 200, 2200, rise=True), gain=0.26)
 place(B["merge"] + 0.3, sweep(180, 720, 1.2) * np.linspace(0, 1, int(SR * 1.2)) ** 2, gain=0.05)
 
 # ---------- impact ----------
-IMPACT = 15.32
 place(IMPACT, boom(), gain=0.85)
 shimmer_d = 1.6
 shimmer = (sine(1760, shimmer_d) + sine(2217, shimmer_d) * 0.7 + sine(2637, shimmer_d) * 0.5)
 place(IMPACT + 0.05, shimmer * env_exp(shimmer_d, 2.4), gain=0.05, pan=0.2)
 
 # ---------- calm pad (A add9) ----------
-pad_start = 15.5
+pad_start = B["merge"] + 2.0
 pad_d = DUR - pad_start
 chord = [110.0, 164.81, 220.0, 277.18, 329.63, 493.88]
 pad = np.zeros(int(SR * pad_d))
@@ -176,13 +176,13 @@ place(pad_start, pad, gain=0.10)
 
 # ---------- calm typing ----------
 for k in range(30):
-    place(16.75 + k * 0.055, click(1100 + rng.random() * 300, 0.02, 200), gain=0.018, pan=0.1)
+    place(14.2 + k * 0.05, click(1100 + rng.random() * 300, 0.02, 200), gain=0.018, pan=0.1)
 
 # ---------- end chime ----------
-place(20.6, bell(659.25, 1.1, 4), gain=0.12, pan=-0.15)
-place(20.85, bell(987.77, 1.0, 4.5), gain=0.09, pan=0.15)
-place(21.1, bell(1318.5, 0.8, 5), gain=0.06, pan=0.05)
-place(20.4, boom(1.2), gain=0.10)
+place(B["endcard"] + 0.2, bell(659.25, 1.1, 4), gain=0.12, pan=-0.15)
+place(B["endcard"] + 0.45, bell(987.77, 1.0, 4.5), gain=0.09, pan=0.15)
+place(B["endcard"] + 0.7, bell(1318.5, 0.8, 5), gain=0.06, pan=0.05)
+place(B["endcard"], boom(1.2), gain=0.10)
 
 # ---------- master ----------
 mix = lowpass(mix.T, 16000).T if False else mix  # no-op, keep simple

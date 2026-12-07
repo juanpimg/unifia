@@ -156,7 +156,7 @@ fn render_plain(qr: &QrCode) -> String {
 }
 
 /// Tailscale IPv4 first (reachable from the phone anywhere), then LAN.
-fn candidate_hosts() -> Vec<String> {
+pub(crate) fn candidate_hosts() -> Vec<String> {
     let mut hosts = Vec::new();
     if let Some(ip) = tailscale_ip() {
         hosts.push(ip);
@@ -206,7 +206,7 @@ fn lan_ips() -> Vec<String> {
 }
 
 /// Port the running `unifia` server listens on, read from /proc (Linux).
-fn detect_port() -> Option<u16> {
+pub(crate) fn detect_port() -> Option<u16> {
     let mut inodes: HashSet<u64> = HashSet::new();
     for entry in std::fs::read_dir("/proc").ok()?.flatten() {
         let path = entry.path();
