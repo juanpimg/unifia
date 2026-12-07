@@ -1,5 +1,7 @@
 # Unifia
 
+![Unifia UI](docs/ui.png)
+
 A single self-contained Rust web hub that unifies your local **OpenCode** and
 **DeepSeek Harness (`dsh`)** sessions in one mobile-first web UI, served over
 your LAN / Tailscale.
@@ -108,12 +110,27 @@ installed it elsewhere.
 | POST | `/api/sessions/{harness}/{id}/permission/{requestId}` | Answer an OpenCode permission request |
 | GET | `/api/events` | SSE stream of normalized hub events (with `Last-Event-ID` replay) |
 
+## Docker
+
+```sh
+docker build -t unifia .
+docker run --rm -p 8080:8080 unifia
+```
+
+The image only contains the hub: mount your `~/.dsh` and the OpenCode data
+directory (and the `dsh`/`opencode` CLIs) if you want it to drive the harnesses.
+
 ## Development
 
 ```sh
-cargo test        # unit tests for SSE parsing and event normalization
-cargo clippy
+cargo test             # unit tests for SSE parsing and event normalization
+cargo clippy --all-targets -- -D warnings
+tests/e2e/run.sh       # browser suites against a running hub (see tests/e2e/README.md)
 ```
+
+If the user's own `dsh web` is not running, `UNIFIA_DSH_HOST=1` makes the hub
+spawn a private one so goals and models stay editable (do not enable it while
+your own dsh has the same sessions open).
 
 Layout: `src/opencode.rs` (OpenCode client + SSE normalization),
 `src/dsh.rs` (session log reader + headless runner), `src/api.rs` (HTTP),

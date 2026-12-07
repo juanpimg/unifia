@@ -70,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    let dsh_host_private = config.dsh_host;
     let (dsh_web, mut dsh_host_child) = if config.dsh_host {
         match dsh_web::spawn_host(&config.dsh_home).await {
             Ok((client, child)) => {
@@ -107,6 +108,7 @@ async fn main() -> anyhow::Result<()> {
         dsh: reader,
         runner,
         dsh_web,
+        dsh_host_private,
         bus,
         drafts: Default::default(),
         dsh_version,

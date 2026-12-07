@@ -890,7 +890,7 @@
       store.messages = data && Array.isArray(data.messages) ? data.messages : [];
       store.todos = data && Array.isArray(data.todos) ? data.todos : [];
       store.paging = {
-        hasMore: Boolean(data && data.has_more),
+        hasMore: Boolean(data && (data.hasMore || data.has_more)),
         nextBefore: (data && (data.nextBefore || data.next_before)) || null,
         loading: false,
       };
@@ -3320,10 +3320,15 @@
     // id and replaces the local draft.
     const replaces = event.replaces ? String(event.replaces) : null;
     if (replaces && store.active && String(store.active.id) === replaces) {
+      const draftText = readDraft(store.active);
       store.active.id = event.sessionId;
       store.active.draft = false;
       store.active.title = event.title || store.active.title;
       store.active.project = event.project || store.active.project;
+      try {
+        if (draftText) localStorage.setItem(draftKey(store.active), draftText);
+        localStorage.removeItem(`unifia.draft.${event.harness}:${replaces}`);
+      } catch {}
       renderHeader();
       loadGoal();
     }

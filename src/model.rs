@@ -98,7 +98,7 @@ pub struct SessionDetail {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<TodoItem>,
     /// True when older messages exist before this window.
-    #[serde(default)]
+    #[serde(default, rename = "hasMore")]
     pub has_more: bool,
     /// Opaque cursor for the next older page (`?before=`).
     #[serde(rename = "nextBefore", skip_serializing_if = "Option::is_none")]

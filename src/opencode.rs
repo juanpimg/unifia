@@ -18,6 +18,15 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Mutex;
 
+/// Session table snapshot: fetch time, sessions and the active map.
+type SessionsCache = std::sync::Mutex<
+    Option<(
+        std::time::Instant,
+        Vec<Value>,
+        std::collections::HashSet<String>,
+    )>,
+>;
+
 /// Optional pieces of one prompt.
 pub struct PromptInput<'a> {
     pub text: &'a str,
@@ -39,6 +48,8 @@ pub struct OpenCodeClient {
     password: String,
     http: reqwest::Client,
     child: Mutex<Option<SupervisedChild>>,
+    /// Short-lived cache of the session table and the active map.
+    sessions_cache: SessionsCache,
     managed: bool,
     version: Option<String>,
 }
@@ -58,6 +69,7 @@ impl OpenCodeClient {
                 password,
                 http,
                 child: Mutex::new(None),
+                sessions_cache: std::sync::Mutex::new(None),
                 managed: false,
                 version: None,
             };
@@ -75,6 +87,7 @@ impl OpenCodeClient {
                 password,
                 http: http.clone(),
                 child: Mutex::new(None),
+                sessions_cache: std::sync::Mutex::new(None),
                 managed: false,
                 version: None,
             };
@@ -148,6 +161,7 @@ impl OpenCodeClient {
                 child,
                 _stdin: stdin,
             })),
+            sessions_cache: std::sync::Mutex::new(None),
             managed: true,
             version: None,
         };
@@ -237,15 +251,44 @@ impl OpenCodeClient {
 
     /// Every session plus the set of sessions currently executing.
     async fn sessions_and_active(&self) -> Result<(Vec<Value>, std::collections::HashSet<String>)> {
-        let sessions = self.request(
-            reqwest::Method::GET,
-            "/api/session?limit=1000&order=desc",
-            None,
-            None,
-        );
+        // The list is hot (drawer refreshes, subagents, projects) and every
+        // call transfers the full session table, so cache it briefly.
+        {
+            let cache = self.sessions_cache.lock().expect("sessions cache poisoned");
+            if let Some((at, items, active)) = cache.as_ref()
+                && at.elapsed() < Duration::from_secs(2)
+            {
+                return Ok((items.clone(), active.clone()));
+            }
+        }
+        let sessions = async {
+            let mut items = Vec::new();
+            let mut cursor: Option<String> = None;
+            // Every page is 1000 sessions; the cursor keeps the whole history
+            // reachable as the database grows.
+            for _ in 0..50 {
+                let path = match &cursor {
+                    Some(cursor) => format!("/api/session?limit=1000&cursor={cursor}"),
+                    None => "/api/session?limit=1000&order=desc".to_string(),
+                };
+                let page = self
+                    .request(reqwest::Method::GET, &path, None, None)
+                    .await?;
+                if let Some(data) = page["data"].as_array() {
+                    items.extend(data.iter().cloned());
+                }
+                match page["cursor"]["next"].as_str() {
+                    Some(next) if !next.is_empty() && Some(next) != cursor.as_deref() => {
+                        cursor = Some(next.to_string())
+                    }
+                    _ => break,
+                }
+            }
+            Ok::<_, anyhow::Error>(items)
+        };
         let active = self.request(reqwest::Method::GET, "/api/session/active", None, None);
         let (sessions, active) = tokio::join!(sessions, active);
-        let sessions = sessions?;
+        let items = sessions?;
         // The active map is authoritative for "is an agent working"; if it is
         // unavailable (older server), fall back to no running sessions.
         let active_ids: std::collections::HashSet<String> = match active {
@@ -258,7 +301,10 @@ impl OpenCodeClient {
                 Default::default()
             }
         };
-        let items = sessions["data"].as_array().cloned().unwrap_or_default();
+        {
+            let mut cache = self.sessions_cache.lock().expect("sessions cache poisoned");
+            *cache = Some((std::time::Instant::now(), items.clone(), active_ids.clone()));
+        }
         Ok((items, active_ids))
     }
 

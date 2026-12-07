@@ -29,6 +29,8 @@ pub struct AppState {
     pub dsh: Arc<DshReader>,
     pub runner: Arc<DshRunner>,
     pub dsh_web: Option<Arc<crate::dsh_web::DshWebClient>>,
+    /// True when the hub spawned its own dsh host instead of using the user's.
+    pub dsh_host_private: bool,
     pub bus: Arc<EventBus>,
     pub drafts: Mutex<HashMap<String, SessionSummary>>,
     pub dsh_version: Option<String>,
@@ -112,10 +114,32 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/app.js", get(js))
         .route("/manifest.webmanifest", get(manifest))
         .route("/icon.svg", get(icon))
+        .layer(middleware::from_fn(security_headers))
         .layer(middleware::from_fn_with_state(state.clone(), auth))
         .fallback(fallback);
 
     protected.with_state(state)
+}
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        ),
+    );
+    response
 }
 
 async fn fallback() -> Response {
@@ -148,10 +172,15 @@ async fn auth(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
             .into_response();
     }
     let mut response = next.run(req).await;
+    let secure = if state.config.tls_cert.is_some() {
+        "; Secure"
+    } else {
+        ""
+    };
     if has_query
         && !has_cookie
         && let Ok(value) = HeaderValue::from_str(&format!(
-            "unifia_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+            "unifia_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}"
         ))
     {
         response.headers_mut().append(header::SET_COOKIE, value);
@@ -186,6 +215,13 @@ async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
         "available": state.dsh.home().exists(),
         "version": state.dsh_version,
         "home": state.dsh.home(),
+        "host": if state.dsh_host_private {
+            "private"
+        } else if state.dsh_web.is_some() {
+            "shared"
+        } else {
+            "none"
+        },
     });
     Json(json!({
         "opencode": opencode,
@@ -1231,7 +1267,9 @@ async fn events(
                         yield Ok(Event::default().id(event.seq.to_string()).data(data));
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                // A lagging client missed events: end the stream so
+                // EventSource reconnects and the app resyncs from GETs.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
