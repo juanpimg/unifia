@@ -30,5 +30,6 @@ axum-server = { version = "0.9", features = ["tls-rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "query"] }
 
 [profile.release]
-lto = "thin"
+lto = "fat"
+codegen-units = 1
 strip = true
