@@ -24,6 +24,8 @@ pub struct DshWebClient {
     /// Launch tokens, newest first.
     tokens: Vec<String>,
     cookie: Mutex<Option<String>>,
+    /// Short-lived cache of the sessions the host reports as running.
+    running_cache: Mutex<Option<(std::time::Instant, std::collections::HashSet<String>)>>,
 }
 
 impl DshWebClient {
@@ -39,6 +41,7 @@ impl DshWebClient {
             base: base.trim_end_matches('/').to_string(),
             tokens: vec![token.to_string()],
             cookie: Mutex::new(None),
+            running_cache: Mutex::new(None),
         })
     }
 
@@ -83,6 +86,7 @@ impl DshWebClient {
             base,
             tokens,
             cookie: Mutex::new(None),
+            running_cache: Mutex::new(None),
         })
     }
 
@@ -139,6 +143,32 @@ impl DshWebClient {
         self.call(method, json!({ "agentId": session_id, "ref": goal_ref }))
             .await?;
         Ok(())
+    }
+
+    /// Sessions the host reports as running (its own truth, unlike the
+    /// per-session lock which is held while a session is merely open).
+    pub async fn running_session_ids(&self) -> Result<std::collections::HashSet<String>> {
+        {
+            let cache = self.running_cache.lock().expect("running cache poisoned");
+            if let Some((at, ids)) = cache.as_ref()
+                && at.elapsed() < std::time::Duration::from_secs(3)
+            {
+                return Ok(ids.clone());
+            }
+        }
+        let value = self.call("session/list", json!({ "_request": {} })).await?;
+        let ids: std::collections::HashSet<String> = value["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["running"].as_bool() == Some(true))
+            .filter_map(|item| item["sessionId"].as_str().map(str::to_string))
+            .collect();
+        {
+            let mut cache = self.running_cache.lock().expect("running cache poisoned");
+            *cache = Some((std::time::Instant::now(), ids.clone()));
+        }
+        Ok(ids)
     }
 
     /// Provider-grouped routable models, the deployment default and any

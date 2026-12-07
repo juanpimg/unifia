@@ -288,9 +288,19 @@ async fn list_sessions(
     let (mut opencode_sessions, dsh_sessions) = tokio::join!(opencode_fut, state.dsh.list());
     let dsh_sessions = dsh_sessions.unwrap_or_default();
     let running = state.runner.running_ids();
+    let dsh_web_running = match &state.dsh_web {
+        Some(web) => web.running_session_ids().await.ok(),
+        None => None,
+    };
     for session in dsh_sessions.iter().map(|s| {
         let mut s = s.clone();
-        s.running = s.running || running.contains(&s.id);
+        // The host's own flag beats the lock heuristic; the lock is only a
+        // fallback when dsh web is not reachable.
+        s.running = running.contains(&s.id)
+            || match &dsh_web_running {
+                Some(ids) => ids.contains(&s.id),
+                None => s.running,
+            };
         s
     }) {
         opencode_sessions.push(session);
@@ -974,7 +984,17 @@ async fn subagents(
             Some(client) => client.children(&id).await?,
             None => Vec::new(),
         },
-        Harness::Dsh => state.dsh.children(&id).await?,
+        Harness::Dsh => {
+            let mut items = state.dsh.children(&id).await?;
+            if let Some(web) = &state.dsh_web
+                && let Ok(ids) = web.running_session_ids().await
+            {
+                for item in &mut items {
+                    item.running = ids.contains(&item.id);
+                }
+            }
+            items
+        }
     };
     Ok(Json(json!({ "subagents": items })))
 }
