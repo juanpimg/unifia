@@ -1254,7 +1254,7 @@
           h('span', { class: 'subagent__name' }, sub.agent || sub.harness),
           h('span', { class: 'subagent__title' }, sub.title)
         ),
-        h('span', { class: 'subagent__time' }, formatRelative(sub.running ? sub.created_at : sub.updated_at))
+        h('span', { class: 'subagent__time' }, formatRelative(sub.running ? sub.createdAt : sub.updatedAt))
       );
       if (sub.running && sub.harness === 'opencode') {
         const cancel = h('button', { class: 'subagent__cancel', type: 'button', 'aria-label': `Stop ${sub.title}` }, '✕');
@@ -1278,7 +1278,7 @@
           harness: sub.harness,
           title: sub.title,
           project: store.active ? store.active.project : '',
-          updatedAt: sub.updated_at,
+          updatedAt: sub.updatedAt,
           running: sub.running,
         });
       });
@@ -2211,6 +2211,18 @@
     }
   }
 
+  function messageTime(message) {
+    const ms = Number(message.createdAt);
+    if (!ms) return null;
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return null;
+    const sameDay = date.toDateString() === new Date().toDateString();
+    const label = sameDay
+      ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : date.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return h('time', { class: 'message__time', datetime: date.toISOString() }, label);
+  }
+
   function appendMessage(message, { scroll = false, animate = true } = {}) {
     if (!normalizeMessage(message)) return null;
     if (store.dom.messages.has(message.id)) return store.dom.messages.get(message.id);
@@ -2224,6 +2236,8 @@
     article.append(body);
     ui.messages.append(article);
 
+    const timeEl = messageTime(message);
+    if (timeEl) body.append(timeEl);
     const record = { article, body, parts: new Map(), pending: null };
     store.dom.messages.set(message.id, record);
 

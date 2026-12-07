@@ -468,6 +468,16 @@ svg {
   font-size: 13px;
 }
 
+.message__time {
+  color: var(--faint);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.message--user .message__time {
+  align-self: flex-end;
+}
+
 .message__pending {
   display: inline-flex;
   gap: 4px;

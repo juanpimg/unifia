@@ -23,6 +23,7 @@ impl Harness {
 
 /// A session as shown in the sidebar list.
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
     pub id: String,
     pub harness: &'static str,
@@ -80,6 +81,7 @@ pub struct FileRef {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
     pub role: String,
@@ -149,6 +151,7 @@ pub struct ModelCatalog {
 
 /// A subagent session launched by a parent session.
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SubagentInfo {
     pub id: String,
     pub harness: &'static str,
