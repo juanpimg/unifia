@@ -3963,6 +3963,17 @@
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         if (ui.newSessionDialog.open) return;
+        // Close the topmost layer first: dock popovers, command menu, drawer.
+        if (Object.values(store.dock).some(Boolean)) {
+          event.preventDefault();
+          closeDockPopovers();
+          return;
+        }
+        if (!ui.composerMenu.hidden) {
+          event.preventDefault();
+          closeComposerMenu();
+          return;
+        }
         if (document.body.classList.contains('drawer-open')) {
           event.preventDefault();
           closeDrawer();

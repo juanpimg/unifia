@@ -163,6 +163,13 @@ try {
   await waitFor(`document.getElementById('goal-popover').hidden === true`, 5000, 'goal popover closed');
   check('tapping outside closes the popovers', true);
 
+  // Escape closes the topmost popover too.
+  await evaluate(`document.getElementById('goal-toggle').click()`);
+  await waitFor(`document.getElementById('goal-popover').hidden === false`, 5000, 'goal popover reopened');
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await waitFor(`document.getElementById('goal-popover').hidden === true`, 5000, 'Escape closed the popover');
+  check('Escape closes the popovers', true);
+
   // 4. Model sheet: opens, lists, filters, closes.
   await evaluate(`document.getElementById('model-toggle').click()`);
   await waitFor(`document.getElementById('model-dialog').open === true`, 5000, 'model dialog');

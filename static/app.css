@@ -31,6 +31,7 @@
   --radius-sm: 8px;
   --radius: 12px;
   --radius-lg: 16px;
+  --radius-pill: 999px;
   --app-max: 880px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -131,7 +132,7 @@ svg {
 }
 
 ::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.16);
 }
 
@@ -212,7 +213,7 @@ svg {
   min-height: 22px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
   font-size: 10px;
@@ -392,7 +393,7 @@ svg {
   min-height: 44px;
   padding: 0 15px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -847,7 +848,7 @@ svg {
   min-width: 18px;
   padding: 1px 5px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--faint);
   font-size: 10px;
   font-weight: 700;
@@ -1040,7 +1041,7 @@ svg {
   min-height: 23px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--muted);
   font-size: 10px;
@@ -1626,7 +1627,7 @@ svg {
   margin: 10px auto 0;
   padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
   font-size: 11px;
@@ -1637,6 +1638,43 @@ svg {
   gap: 4px;
   margin-top: 2px;
   opacity: 0.7;
+  transition: opacity 140ms ease;
+}
+
+/* Density: message actions stay out of the way until you touch the message. */
+@media (hover: hover) and (pointer: fine) {
+  .message__actions {
+    opacity: 0;
+  }
+
+  .message:hover .message__actions,
+  .message:focus-within .message__actions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message__actions {
+    transition: none;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dock-pop,
+.composer-menu,
+.toast {
+  animation: pop-in 140ms ease;
 }
 
 .message__action {
@@ -1902,7 +1940,7 @@ svg {
   flex: 0 0 auto;
   padding: 1px 7px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 10px;
   font-weight: 700;
@@ -2368,7 +2406,7 @@ body.drawer-open .drawer {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--muted);
   font-size: 12px;
@@ -2410,11 +2448,15 @@ body.drawer-open .drawer {
 }
 
 .session-group__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
   padding: 9px 9px 6px;
+  background: var(--panel);
 }
 
 .session-group__name {
@@ -2441,7 +2483,7 @@ body.drawer-open .drawer {
   margin-left: 6px;
   padding: 0 5px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--faint);
   font-size: 10px;
   font-weight: 700;
@@ -2634,7 +2676,7 @@ body.drawer-open .drawer {
   width: 38px;
   height: 4px;
   margin: 2px auto 1px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-3);
 }
 
