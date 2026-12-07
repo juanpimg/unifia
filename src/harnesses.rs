@@ -106,7 +106,7 @@ pub fn list() -> Vec<HarnessProcess> {
             detail,
         });
     }
-    out.sort_by(|a, b| b.rss_mb.cmp(&a.rss_mb));
+    out.sort_by_key(|process| std::cmp::Reverse(process.rss_mb));
     out
 }
 
