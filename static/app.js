@@ -268,6 +268,7 @@
     ui.composerHarness = document.getElementById('composer-harness');
     ui.composerProject = document.getElementById('composer-project');
     ui.targetNew = document.getElementById('target-new');
+    ui.workingPill = document.getElementById('working-pill');
     ui.composerForm = document.getElementById('composer-form');
     ui.composerInput = document.getElementById('composer-input');
     ui.attachBtn = document.getElementById('attach-btn');
@@ -1083,6 +1084,7 @@
 
     const busy = store.messageLoading || streaming || store.sending;
     ui.composerInput.setAttribute('aria-busy', busy ? 'true' : 'false');
+    ui.workingPill.hidden = !streaming;
   }
 
   // =========================================================================
@@ -3215,9 +3217,12 @@
         loadSessions();
       }, 700);
     }
-    if (isActiveEvent(event)) {
+    const touchesActive =
+      isActiveEvent(event) ||
+      store.subagents.some((sub) => String(sub.id) === String(event.sessionId));
+    if (touchesActive) {
       // Goal rounds and subagents advance server-side; refresh the dock when
-      // a turn ends.
+      // a turn ends or a child agent reports progress.
       if (goalRefreshTimer) clearTimeout(goalRefreshTimer);
       goalRefreshTimer = window.setTimeout(() => {
         goalRefreshTimer = null;
