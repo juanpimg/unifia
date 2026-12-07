@@ -839,14 +839,8 @@ fn message_from_value(v: &Value) -> Option<Message> {
             });
             "tool"
         }
-        "system" | "developer" => {
-            if let Some(text) = v["text"].as_str().or_else(|| v["payload"]["text"].as_str()) {
-                parts.push(Part::Text {
-                    text: text.to_string(),
-                });
-            }
-            "system"
-        }
+        // System/developer messages are harness context (tool catalogs,
+        // reminders), not conversation: keep them out of the chat.
         _ => return None,
     };
     if parts.is_empty() {
@@ -1301,14 +1295,13 @@ mod tests {
     }
 
     #[test]
-    fn keeps_system_messages() {
+    fn hides_system_messages() {
+        // Harness context (tool catalogs, reminders) is not chat content.
         let v = json!({
             "id": "msg_sys", "time": {"created": 1}, "type": "system",
             "text": "workspace instructions"
         });
-        let message = message_from_value(&v).unwrap();
-        assert_eq!(message.role, "system");
-        assert_eq!(message.parts.len(), 1);
+        assert!(message_from_value(&v).is_none());
     }
 
     #[test]

@@ -831,10 +831,18 @@ fn read_detail(
                     project = dir.to_string();
                 }
             }
-            "user/message" | "system/message" | "developer/message" => {
-                let content = &data["content"];
-                let parts = content_parts(content);
+            "user/message" => {
+                let parts = content_parts(&data["content"]);
                 if parts.is_empty() {
+                    continue;
+                }
+                // Injected context (workspace instructions, skills…) is not a
+                // message from the human.
+                let injected = parts.iter().all(|part| match part {
+                    Part::Text { text } => text.trim_start().starts_with("<system-reminder>"),
+                    _ => false,
+                });
+                if injected {
                     continue;
                 }
                 messages.push(Message {
@@ -842,15 +850,12 @@ fn read_detail(
                         .as_str()
                         .map(str::to_string)
                         .unwrap_or_else(|| format!("m-{seq}")),
-                    role: if kind == "user/message" {
-                        "user".to_string()
-                    } else {
-                        "system".to_string()
-                    },
+                    role: "user".to_string(),
                     created_at: time,
                     parts,
                 });
             }
+            "system/message" | "developer/message" => {}
             "assistant/message" => {
                 let msg = &data["message"];
                 let parts = content_parts(&msg["content"]);
