@@ -110,6 +110,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{harness}/{id}/model", post(switch_model))
         .route("/processes", get(processes_list))
         .route("/processes/stop", post(processes_stop))
+        .route("/processes/start", post(processes_start))
         .route("/nodes", get(nodes_list))
         .route("/nodes/join", post(nodes_join))
         .route("/nodes/{name}", axum::routing::delete(nodes_remove))
@@ -1000,6 +1001,27 @@ struct StopBody {
 async fn processes_stop(Json(body): Json<StopBody>) -> Result<Json<Value>, AppError> {
     let process = crate::harnesses::stop(body.pid)?;
     Ok(Json(json!({ "stopped": process })))
+}
+
+#[derive(Deserialize)]
+struct StartBody {
+    target: String,
+}
+
+async fn processes_start(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<StartBody>,
+) -> Result<Json<Value>, AppError> {
+    match body.target.as_str() {
+        "dsh-web" => {
+            crate::harnesses::start_dsh_web(&state.config.dsh_home)?;
+            Ok(Json(json!({
+                "started": true,
+                "note": "dsh web started headless; restart Unifia to reconnect goal and model controls",
+            })))
+        }
+        other => Err(AppError::bad_request(format!("unknown target '{other}'"))),
+    }
 }
 
 async fn nodes_list(State(state): State<Arc<AppState>>) -> Json<Value> {

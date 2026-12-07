@@ -361,6 +361,7 @@
     ui.processesClose = document.getElementById('processes-close');
     ui.processesRefresh = document.getElementById('processes-refresh');
     ui.processesList = document.getElementById('processes-list');
+    ui.processesStart = document.getElementById('processes-start');
     ui.processesServer = document.getElementById('processes-server');
     ui.goalPhase = document.getElementById('goal-phase');
     ui.goalObjective = document.getElementById('goal-objective');
@@ -1784,7 +1785,34 @@
     }
   }
 
+  async function startProcess(target) {
+    try {
+      const data = await api('/api/processes/start', { method: 'POST', body: { target } });
+      showToast(data?.note || 'Started', 'info');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+    loadProcesses();
+  }
+
   function renderProcesses(processes) {
+    const running = new Set(processes.map((process) => process.kind));
+    ui.processesStart.replaceChildren();
+    if (!running.has('dsh-ui')) {
+      ui.processesStart.append(
+        h(
+          'div',
+          { class: 'process-row' },
+          h(
+            'span',
+            { class: 'process-row__body' },
+            h('span', { class: 'process-row__name' }, 'dsh web'),
+            h('span', { class: 'process-row__meta' }, 'not running · headless host for goals and models')
+          ),
+          h('button', { class: 'process-row__start', type: 'button', dataset: { startTarget: 'dsh-web' } }, 'Start')
+        )
+      );
+    }
     ui.processesList.replaceChildren();
     if (processes.length === 0) {
       ui.processesList.append(h('li', { class: 'process-row__empty' }, 'No harness UIs running.'));
@@ -3916,6 +3944,10 @@
     ui.processesList.addEventListener('click', (event) => {
       const stop = event.target.closest('[data-stop-pid]');
       if (stop) stopProcess(Number(stop.dataset.stopPid));
+    });
+    ui.processesStart.addEventListener('click', (event) => {
+      const start = event.target.closest('[data-start-target]');
+      if (start) startProcess(start.dataset.startTarget);
     });
     document.addEventListener('click', (event) => {
       if (!Object.values(store.dock).some(Boolean)) return;
