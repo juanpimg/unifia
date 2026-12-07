@@ -41,6 +41,7 @@
     sessionsError: null,
     sessionsToken: 0,
     filters: { harness: 'all', q: '' },
+    expandedProjects: new Set(),
     active: null,
     messages: [],
     messageLoading: false,
@@ -685,20 +686,50 @@
       (a, b) => Number(Boolean(b.running)) - Number(Boolean(a.running)) || b.last - a.last
     );
 
+    const searching = Boolean(store.filters.q.trim());
     const fragment = document.createDocumentFragment();
     for (const group of ordered) {
       const groupEl = h('section', { class: 'session-group' });
       const head = h(
         'div',
         { class: 'session-group__head' },
-        h('span', { class: 'session-group__name' }, projectName(group.path)),
+        h(
+          'span',
+          { class: 'session-group__name' },
+          projectName(group.path),
+          h('span', { class: 'session-group__count' }, String(group.sessions.length))
+        ),
         h('span', { class: 'session-group__path', title: group.path }, group.path || 'No project')
       );
+      // Default view per project: only what is working, or else the three
+      // most recent sessions; everything else hides behind a toggle.
+      const running = group.sessions.filter((session) => session.running);
+      const expanded = store.expandedProjects.has(group.path);
+      const visible = searching || expanded
+        ? group.sessions
+        : running.length > 0
+          ? running
+          : group.sessions.slice(0, RECENT_SESSIONS);
       const items = h('div');
-      for (const session of group.sessions) {
+      for (const session of visible) {
         const item = createSessionItem(session);
         items.append(item);
         store.dom.sessions.set(sessionKey(session), item);
+      }
+      if (!searching && (expanded || group.sessions.length > visible.length)) {
+        items.append(
+          h(
+            'button',
+            {
+              class: 'session-more',
+              type: 'button',
+              dataset: { action: 'toggle-project', project: group.path },
+            },
+            expanded
+              ? 'Show less'
+              : `Show all ${group.sessions.length}${running.length > 0 ? ` · ${running.length} working` : ''}`
+          )
+        );
       }
       groupEl.append(head, items);
       fragment.append(groupEl);
@@ -706,6 +737,8 @@
     ui.sessionList.append(fragment);
     ui.sessionList.scrollTop = previousScroll;
   }
+
+  const RECENT_SESSIONS = 3;
 
   function createSessionItem(session) {
     const active = store.active && sessionKey(store.active) === sessionKey(session);
@@ -3599,6 +3632,14 @@
     });
 
     ui.sessionList.addEventListener('click', (event) => {
+      const more = event.target.closest('[data-action="toggle-project"]');
+      if (more) {
+        const project = more.dataset.project || '';
+        if (store.expandedProjects.has(project)) store.expandedProjects.delete(project);
+        else store.expandedProjects.add(project);
+        renderSessionList();
+        return;
+      }
       const retry = event.target.closest('[data-action="retry-sessions"]');
       if (retry) {
         loadSessions({ announce: true });

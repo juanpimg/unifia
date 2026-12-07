@@ -153,6 +153,58 @@ try {
     check('loading earlier messages appends them', true);
   }
 
+  // 6. Session drawer: each project collapses to running sessions or the 3
+  //    most recent ones, with a toggle for the rest.
+  await evaluate(`document.getElementById('menu-btn').click()`);
+  await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+  const grouping = await evaluate(`(() => {
+    const groups = [...document.querySelectorAll('.session-group')].map((g) => ({
+      total: Number(g.querySelector('.session-group__count')?.textContent || 0),
+      shown: g.querySelectorAll('.session-item').length,
+      hasToggle: Boolean(g.querySelector('.session-more')),
+      running: g.querySelectorAll('.session-item__running').length
+    })).filter((g) => g.total > 0);
+    return {
+      groups: groups.length,
+      withToggle: groups.filter((g) => g.hasToggle).length,
+      badCollapsed: groups.filter((g) => !g.hasToggle && g.shown !== g.total),
+      badLimit: groups.filter((g) => g.hasToggle && g.running === 0 && g.shown !== 3),
+      badRunning: groups.filter((g) => g.hasToggle && g.running > 0 && g.shown !== g.running)
+    };
+  })()`);
+  check('projects collapse to running sessions or three recent ones',
+    grouping.groups > 0 && grouping.badCollapsed.length === 0 && grouping.badLimit.length === 0 && grouping.badRunning.length === 0,
+    JSON.stringify({ groups: grouping.groups, toggles: grouping.withToggle, badLimit: grouping.badLimit, badRunning: grouping.badRunning }));
+  if (grouping.withToggle > 0) {
+    // Anchor the toggle to its project path: the list refreshes and reorders.
+    const path = await evaluate(`document.querySelector('.session-more').closest('.session-group').querySelector('.session-group__path').textContent`);
+    const groupExpr = `[...document.querySelectorAll('.session-group')].find((g) => g.querySelector('.session-group__path').textContent === ${JSON.stringify(path)})`;
+    const readGroup = () => evaluate(`(() => {
+      const group = ${groupExpr};
+      if (!group) return null;
+      return {
+        shown: group.querySelectorAll('.session-item').length,
+        total: Number(group.querySelector('.session-group__count').textContent),
+        running: group.querySelectorAll('.session-item__running').length,
+        label: group.querySelector('.session-more')?.textContent || ''
+      };
+    })()`);
+    const before = await readGroup();
+    await evaluate(`${groupExpr}.querySelector('.session-more').click()`);
+    await sleep(300);
+    const after = await readGroup();
+    check('the project toggle expands to every session',
+      after && after.shown === after.total && after.label === 'Show less' && before.label.startsWith('Show all'),
+      JSON.stringify({ path, before, after }));
+    await evaluate(`${groupExpr}.querySelector('.session-more').click()`);
+    await sleep(300);
+    const collapsed = await readGroup();
+    const expected = collapsed && (collapsed.running > 0 ? collapsed.running : Math.min(3, collapsed.total));
+    check('the toggle collapses again',
+      collapsed && collapsed.shown === expected && collapsed.label.startsWith('Show all'),
+      JSON.stringify(collapsed));
+  }
+
   check('no uncaught JS exceptions', exceptions.length === 0, exceptions.join(' ; ').slice(0, 200));
   ws.close();
 } catch (error) {

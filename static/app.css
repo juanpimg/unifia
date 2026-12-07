@@ -2403,6 +2403,33 @@ body.drawer-open .drawer {
   white-space: nowrap;
 }
 
+.session-group__count {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--faint);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.session-more {
+  width: calc(100% - 18px);
+  margin: 2px 9px 6px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.session-more:active {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .session-item {
   display: flex;
   flex-direction: column;
