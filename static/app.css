@@ -1744,30 +1744,39 @@ svg {
 
 .dock__row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
-.dock-working {
-  display: inline-flex;
-  gap: 6px;
+.dock__row::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-working {
+  display: flex;
+  gap: 8px;
   align-items: center;
-  min-height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text);
-  font-size: 11.5px;
-  font-weight: 650;
+  padding: 8px 2px 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
-.dock-working__dot {
+.chat-working__dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--ok);
   animation: conn-pulse 1.5s ease-in-out infinite;
+}
+
+.chat-working__rate {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }
 
 .dock__spacer {

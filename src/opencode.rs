@@ -1014,6 +1014,12 @@ fn normalize_event(v: &Value) -> Vec<HubEvent> {
                 Some(data["metadata"].clone())
             },
         },
+        "session.step.ended" => HubEvent::Usage {
+            harness,
+            session_id: session_id.to_string(),
+            output_tokens: data["tokens"]["output"].as_u64().unwrap_or(0),
+            reasoning_tokens: data["tokens"]["reasoning"].as_u64().unwrap_or(0),
+        },
         "session.execution.started" => HubEvent::SessionStatus {
             harness,
             session_id: session_id.to_string(),

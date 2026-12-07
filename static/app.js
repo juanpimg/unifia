@@ -59,6 +59,7 @@
     todos: [],
     forms: [],
     notifications: false,
+    rate: { deltas: [], value: 0, exactUntil: 0 },
     paging: { hasMore: false, nextBefore: null, loading: false },
     goal: { goal: null, live: false, detail: null },
     goalDialogMode: 'create',
@@ -268,7 +269,8 @@
     ui.composerHarness = document.getElementById('composer-harness');
     ui.composerProject = document.getElementById('composer-project');
     ui.targetNew = document.getElementById('target-new');
-    ui.workingPill = document.getElementById('working-pill');
+    ui.workingRow = document.getElementById('working-row');
+    ui.workingRate = document.getElementById('working-rate');
     ui.composerForm = document.getElementById('composer-form');
     ui.composerInput = document.getElementById('composer-input');
     ui.attachBtn = document.getElementById('attach-btn');
@@ -1013,6 +1015,66 @@
     renderAttachments();
   }
 
+  let rateTimer = null;
+
+  function pruneRate(now) {
+    const cutoff = now - 3000;
+    store.rate.deltas = store.rate.deltas.filter((entry) => entry.t >= cutoff);
+  }
+
+  function windowRate(now) {
+    const deltas = store.rate.deltas;
+    if (deltas.length === 0) return 0;
+    const span = Math.max(0.5, Math.min(3, (now - deltas[0].t) / 1000));
+    const chars = deltas.reduce((sum, entry) => sum + entry.n, 0);
+    // Roughly four characters per token.
+    return chars / 4 / span;
+  }
+
+  function renderWorkingRate() {
+    ui.workingRate.textContent = store.rate.value >= 0.1 ? `${store.rate.value.toFixed(1)} tok/s` : '';
+  }
+
+  function noteRate(chars) {
+    const now = Date.now();
+    store.rate.deltas.push({ t: now, n: chars });
+    pruneRate(now);
+    if (now > store.rate.exactUntil) store.rate.value = windowRate(now);
+    renderWorkingRate();
+  }
+
+  function noteUsage(outputTokens, reasoningTokens) {
+    const deltas = store.rate.deltas;
+    const tokens = (outputTokens || 0) + (reasoningTokens || 0);
+    if (tokens > 0 && deltas.length > 1) {
+      const span = Math.max(0.2, (deltas[deltas.length - 1].t - deltas[0].t) / 1000);
+      store.rate.value = tokens / span;
+      store.rate.exactUntil = Date.now() + 5000;
+    }
+    store.rate.deltas = [];
+    renderWorkingRate();
+  }
+
+  function resetRate() {
+    store.rate = { deltas: [], value: 0, exactUntil: 0 };
+    renderWorkingRate();
+  }
+
+  function ensureRateTimer(streaming) {
+    if (streaming && !rateTimer) {
+      rateTimer = window.setInterval(() => {
+        const now = Date.now();
+        pruneRate(now);
+        if (now > store.rate.exactUntil) store.rate.value = windowRate(now);
+        renderWorkingRate();
+      }, 500);
+    } else if (!streaming && rateTimer) {
+      clearInterval(rateTimer);
+      rateTimer = null;
+      resetRate();
+    }
+  }
+
   function renderAttachments() {
     ui.attachments.replaceChildren();
     ui.attachments.hidden = store.attachments.length === 0;
@@ -1084,7 +1146,8 @@
 
     const busy = store.messageLoading || streaming || store.sending;
     ui.composerInput.setAttribute('aria-busy', busy ? 'true' : 'false');
-    ui.workingPill.hidden = !streaming;
+    ui.workingRow.hidden = !streaming;
+    ensureRateTimer(streaming);
   }
 
   // =========================================================================
@@ -3156,6 +3219,9 @@
       case 'permission.asked':
         handlePermissionAsked(event);
         break;
+      case 'usage':
+        if (isActiveEvent(event)) noteUsage(event.outputTokens, event.reasoningTokens);
+        break;
       case 'form.asked':
         if (isActiveEvent(event) && event.form && !store.forms.some((form) => form.id === event.form.id)) {
           store.forms.push(event.form);
@@ -3209,7 +3275,10 @@
       renderComposer();
     }
     if (!running) {
-      if (isActiveEvent(event)) notifyTurnEnd(event);
+      if (isActiveEvent(event)) {
+        notifyTurnEnd(event);
+        resetRate();
+      }
       // Titles and timestamps change server-side while a turn runs.
       if (sessionsRefreshTimer) clearTimeout(sessionsRefreshTimer);
       sessionsRefreshTimer = window.setTimeout(() => {
@@ -3353,6 +3422,7 @@
     }
     part.text = (part.text || '') + delta;
     part._streaming = true;
+    noteRate(delta.length);
     const record = store.dom.parts.get(part.__key);
     if (record) {
       if (type === 'text') {

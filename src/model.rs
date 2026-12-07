@@ -321,6 +321,13 @@ pub enum HubEvent {
         session_id: String,
         form_id: String,
     },
+    #[serde(rename = "usage", rename_all = "camelCase")]
+    Usage {
+        harness: String,
+        session_id: String,
+        output_tokens: u64,
+        reasoning_tokens: u64,
+    },
     #[serde(rename = "error", rename_all = "camelCase")]
     Error {
         harness: String,
