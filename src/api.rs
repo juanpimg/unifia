@@ -620,6 +620,7 @@ fn selection(provider: &Value, model: &Value) -> Option<ModelSelection> {
         provider: provider.to_string(),
         name: None,
         effort: None,
+        efforts: Vec::new(),
     })
 }
 
@@ -656,7 +657,15 @@ async fn list_models(
                         .unwrap_or("model")
                         .to_string(),
                     provider_name: None,
-                    efforts: Vec::new(),
+                    efforts: m["variants"]
+                        .as_array()
+                        .map(|variants| {
+                            variants
+                                .iter()
+                                .filter_map(|v| v["id"].as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 })
             })
             .collect();
@@ -665,14 +674,15 @@ async fn list_models(
         } else {
             let model_id = current["id"].as_str().unwrap_or_default();
             let provider = current["providerID"].as_str().unwrap_or_default();
+            let option = models
+                .iter()
+                .find(|m| m.id == model_id && m.provider == provider);
             Some(ModelSelection {
                 id: model_id.to_string(),
                 provider: provider.to_string(),
-                name: models
-                    .iter()
-                    .find(|m| m.id == model_id && m.provider == provider)
-                    .map(|m| m.name.clone()),
+                name: option.map(|m| m.name.clone()),
                 effort: current["variant"].as_str().map(str::to_string),
+                efforts: option.map(|m| m.efforts.clone()).unwrap_or_default(),
             })
         };
         let catalog = ModelCatalog {
@@ -690,6 +700,7 @@ async fn list_models(
                         .find(|m| m.id == model_id && m.provider == provider)
                         .map(|m| m.name.clone()),
                     effort: None,
+                    efforts: Vec::new(),
                 })
             },
             models,
@@ -705,6 +716,7 @@ async fn list_models(
         provider: m["provider"].as_str().unwrap_or_default().to_string(),
         name: None,
         effort: m["reasoningEffort"].as_str().map(str::to_string),
+        efforts: Vec::new(),
     });
     let mut catalog = ModelCatalog {
         current,
@@ -744,6 +756,18 @@ async fn list_models(
         },
         None => {
             catalog.detail = Some("dsh web is not running; models are read-only".to_string())
+        }
+    }
+    // Resolve display name and efforts of the current model from the catalog.
+    if let Some(current) = catalog.current.as_mut()
+        && let Some(option) = catalog
+            .models
+            .iter()
+            .find(|m| m.id == current.id && m.provider == current.provider)
+    {
+        current.efforts = option.efforts.clone();
+        if current.name.is_none() {
+            current.name = Some(option.name.clone());
         }
     }
     Ok(Json(json!(catalog)))

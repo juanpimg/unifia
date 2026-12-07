@@ -116,6 +116,9 @@ pub struct ModelSelection {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Reasoning efforts this model accepts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

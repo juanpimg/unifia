@@ -57,7 +57,7 @@
     goalDialogMode: 'create',
     subagents: [],
     models: { current: null, default: null, models: [], live: false, detail: null },
-    dock: { goal: false, subagents: false },
+    dock: { goal: false, subagents: false, effort: false },
     target: { harness: 'opencode', project: '' },
     // Open activity burst: consecutive reasoning / tool parts are merged into
     // one collapsible block until visible text or a user message arrives.
@@ -299,6 +299,10 @@
     ui.subagentsClose = document.getElementById('subagents-close');
     ui.modelToggle = document.getElementById('model-toggle');
     ui.modelLabel = document.getElementById('model-label');
+    ui.effortToggle = document.getElementById('effort-toggle');
+    ui.effortLabel = document.getElementById('effort-label');
+    ui.effortPopover = document.getElementById('effort-popover');
+    ui.effortList = document.getElementById('effort-list');
     ui.modelDialog = document.getElementById('model-dialog');
     ui.modelList = document.getElementById('model-list');
     ui.modelSearch = document.getElementById('model-search');
@@ -1230,19 +1234,19 @@
     store.goal = { goal: null, live: false, detail: null };
     store.subagents = [];
     store.models = { current: null, default: null, models: [], live: false, detail: null };
-    store.dock = { goal: false, subagents: false };
+    store.dock = { goal: false, subagents: false, effort: false };
   }
 
   function toggleDock(name) {
     const open = !store.dock[name];
-    store.dock = { goal: false, subagents: false };
+    store.dock = { goal: false, subagents: false, effort: false };
     store.dock[name] = open;
     renderDock();
   }
 
   function closeDockPopovers() {
-    if (!store.dock.goal && !store.dock.subagents) return;
-    store.dock = { goal: false, subagents: false };
+    if (!store.dock.goal && !store.dock.subagents && !store.dock.effort) return;
+    store.dock = { goal: false, subagents: false, effort: false };
     renderDock();
   }
 
@@ -1269,8 +1273,55 @@
     const current = store.models.current;
     ui.modelToggle.hidden = !current;
     ui.modelLabel.textContent = current ? current.name || current.id : 'Model';
+    const efforts = current && Array.isArray(current.efforts) ? current.efforts : [];
+    ui.effortToggle.hidden = efforts.length === 0;
+    ui.effortLabel.textContent = (current && current.effort) || 'default';
+    ui.effortPopover.hidden = !store.dock.effort;
+    ui.effortToggle.setAttribute('aria-expanded', String(store.dock.effort));
+    renderEffortList();
     renderGoalContent();
     renderSubagents();
+  }
+
+  function renderEffortList() {
+    const current = store.models.current;
+    const efforts = current && Array.isArray(current.efforts) ? current.efforts : [];
+    ui.effortList.replaceChildren();
+    const options = [{ id: null, label: 'Default' }, ...efforts.map((id) => ({ id, label: id }))];
+    for (const option of options) {
+      const selected = (current?.effort || null) === option.id;
+      ui.effortList.append(
+        h(
+          'button',
+          {
+            class: `effort-item${selected ? ' is-current' : ''}`,
+            type: 'button',
+            dataset: { effort: option.id || '' },
+          },
+          h('span', {}, option.label),
+          selected ? h('span', { class: 'model-item__check', 'aria-hidden': 'true' }, '✓') : null
+        )
+      );
+    }
+  }
+
+  async function selectEffort(effort) {
+    const current = store.models.current;
+    if (!current || !store.active) return;
+    const body = { id: current.id, provider: current.provider };
+    if (effort) {
+      if (store.active.harness === 'opencode') body.variant = effort;
+      else body.effort = effort;
+    }
+    try {
+      await api(sessionEndpoint('model'), { method: 'POST', body });
+      store.models.current = { ...current, effort: effort || undefined };
+      store.dock.effort = false;
+      renderDock();
+      showToast(`Reasoning effort: ${effort || 'default'}`, 'info');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
   }
 
   function openGoalDialog(mode) {
@@ -2990,12 +3041,17 @@
     ui.subagentsToggle.addEventListener('click', () => toggleDock('subagents'));
     ui.subagentsClose.addEventListener('click', () => toggleDock('subagents'));
     ui.modelToggle.addEventListener('click', openModelDialog);
+    ui.effortToggle.addEventListener('click', () => toggleDock('effort'));
+    ui.effortList.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-effort]');
+      if (button) selectEffort(button.dataset.effort || null);
+    });
     ui.modelClose.addEventListener('click', () => {
       if (ui.modelDialog.open) ui.modelDialog.close();
     });
     ui.modelSearch.addEventListener('input', renderModelList);
     document.addEventListener('click', (event) => {
-      if (!store.dock.goal && !store.dock.subagents) return;
+      if (!store.dock.goal && !store.dock.subagents && !store.dock.effort) return;
       if (event.target.closest('#session-dock')) return;
       closeDockPopovers();
     });

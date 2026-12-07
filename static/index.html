@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0a0a">
+  <meta name="theme-color" content="#151515">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Unifia is a local hub for OpenCode and dsh sessions.">
   <meta name="mobile-web-app-capable" content="yes">
@@ -78,6 +78,14 @@
             <span id="model-label">Model</span>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5"/></svg>
           </button>
+          <button class="dock-pill dock-pill--effort" id="effort-toggle" type="button" aria-expanded="false" hidden>
+            <span id="effort-label">Effort</span>
+          </button>
+        </div>
+
+        <div class="dock-pop dock-pop--effort" id="effort-popover" role="dialog" aria-label="Reasoning effort" hidden>
+          <div class="dock-pop__head"><span>Reasoning effort</span></div>
+          <div class="effort-list" id="effort-list"></div>
         </div>
 
         <div class="dock-pop" id="goal-popover" role="dialog" aria-label="Goal" hidden>
