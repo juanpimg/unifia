@@ -233,7 +233,7 @@ svg {
 .badge--sm {
   min-height: 19px;
   padding: 0 7px;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .icon-btn {
@@ -469,8 +469,9 @@ svg {
 }
 
 .message__time {
+  font-family: var(--font-mono);
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -508,7 +509,7 @@ svg {
 
 .md {
   min-width: 0;
-  max-width: 100%;
+  max-width: min(100%, 72ch);
   overflow-wrap: anywhere;
   word-break: break-word;
   color: inherit;
@@ -848,7 +849,7 @@ svg {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.4;
   text-align: center;
@@ -998,7 +999,7 @@ svg {
 .tool__icon::before {
   content: ">_";
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: -1px;
   line-height: 1;
@@ -1042,7 +1043,7 @@ svg {
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.045em;
   line-height: 1;
@@ -1089,7 +1090,7 @@ svg {
 .tool__label {
   margin-bottom: 5px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.11em;
   text-transform: uppercase;
@@ -1273,7 +1274,7 @@ svg {
 .target-bar__label {
   flex: 0 0 auto;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1903,7 +1904,7 @@ svg {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2035,6 +2036,7 @@ svg {
 
 .subagent__time {
   flex: 0 0 auto;
+  font-family: var(--font-mono);
   color: var(--faint);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -2383,7 +2385,7 @@ body.drawer-open .drawer {
   flex: 0 0 auto;
   padding: 4px 18px 5px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2430,7 +2432,7 @@ body.drawer-open .drawer {
   overflow: hidden;
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2441,7 +2443,7 @@ body.drawer-open .drawer {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0;
 }
@@ -2508,6 +2510,7 @@ body.drawer-open .drawer {
 .session-item__time {
   flex: 0 0 auto;
   padding-top: 1px;
+  font-family: var(--font-mono);
   color: var(--faint);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -2526,7 +2529,7 @@ body.drawer-open .drawer {
   align-items: center;
   gap: 4px;
   color: var(--warn);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -3019,4 +3022,30 @@ body.drawer-open .drawer {
   min-height: 38px;
   padding: 0 14px;
   font-size: 13px;
+}
+
+/* Pointer feedback: dark UIs need explicit hover states, not just :active. */
+@media (hover: hover) and (pointer: fine) {
+  .dock-pill:hover,
+  .goal-btn:hover,
+  .message__action:hover,
+  .model-item:hover,
+  .effort-item:hover,
+  .composer-menu__item:hover,
+  .session-more:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .session-item:hover {
+    background: var(--surface);
+  }
+
+  .subagent:hover {
+    background: var(--surface);
+  }
+
+  .attachment__remove:hover {
+    background: rgba(0, 0, 0, 0.9);
+  }
 }
