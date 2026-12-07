@@ -296,7 +296,7 @@ mod tests {
             eprintln!("zbarimg not installed; skipping QR decode check");
             return;
         }
-        let url = "http://100.91.197.78:3000";
+        let url = "http://192.0.2.10:3000";
         let qr = QrCode::encode_text(url, QrCodeEcc::Medium).unwrap();
         let path = std::env::temp_dir().join(format!("unifia-qr-test-{}.pgm", std::process::id()));
         std::fs::write(&path, render_pgm(&qr, 8, 4)).unwrap();

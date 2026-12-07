@@ -47,7 +47,7 @@ From a phone, print a scannable terminal QR for the hub URL:
 
 ```sh
 unifia qr            # detects the running server's port, prefers the Tailscale IP
-unifia qr --port 3000 --host 192.168.1.136
+unifia qr --port 3000 --host 192.0.2.10
 unifia qr --plain    # plain half blocks instead of ANSI colors
 ```
 

@@ -349,10 +349,10 @@ mod tests {
     #[test]
     fn parses_launch_lines() {
         let (base, token) =
-            find_launch("dsh web: http://100.91.197.78:3080/?token=abc-DEF_123").unwrap();
-        assert_eq!(base, "http://100.91.197.78:3080");
+            find_launch("dsh web: http://192.0.2.10:3080/?token=abc-DEF_123").unwrap();
+        assert_eq!(base, "http://192.0.2.10:3080");
         assert_eq!(token, "abc-DEF_123");
-        assert!(find_launch("dsh web: listening on 100.91.197.78 over plain HTTP").is_none());
+        assert!(find_launch("dsh web: listening on 192.0.2.10 over plain HTTP").is_none());
     }
 
     #[test]
