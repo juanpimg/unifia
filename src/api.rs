@@ -108,6 +108,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{harness}/{id}/forms/{form_id}", post(reply_form))
         .route("/sessions/{harness}/{id}/models", get(list_models))
         .route("/sessions/{harness}/{id}/model", post(switch_model))
+        .route("/processes", get(processes_list))
+        .route("/processes/stop", post(processes_stop))
         .route("/nodes", get(nodes_list))
         .route("/nodes/join", post(nodes_join))
         .route("/nodes/{name}", axum::routing::delete(nodes_remove))
@@ -984,6 +986,20 @@ async fn reply_form(
     let answer = body.get("answer").cloned().unwrap_or(body);
     client.reply_form(&id, &form_id, answer).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+async fn processes_list() -> Json<Value> {
+    Json(json!({ "processes": crate::harnesses::list() }))
+}
+
+#[derive(Deserialize)]
+struct StopBody {
+    pid: u32,
+}
+
+async fn processes_stop(Json(body): Json<StopBody>) -> Result<Json<Value>, AppError> {
+    let process = crate::harnesses::stop(body.pid)?;
+    Ok(Json(json!({ "stopped": process })))
 }
 
 async fn nodes_list(State(state): State<Arc<AppState>>) -> Json<Value> {

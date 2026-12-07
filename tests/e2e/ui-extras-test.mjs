@@ -164,6 +164,14 @@ try {
   const afterCommand = await evaluate(`document.getElementById('composer-input').value`);
   check('selecting a command fills the composer', afterCommand.startsWith(firstCommand), JSON.stringify(afterCommand));
 
+  // Keyboard: arrows highlight, Enter picks.
+  await typeInComposer('/');
+  await waitFor(`document.getElementById('composer-menu').hidden === false`, 5000, 'command menu again');
+  await evaluate(`document.getElementById('composer-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
+  await evaluate(`document.getElementById('composer-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+  const keyboardCommand = await evaluate(`document.getElementById('composer-input').value`);
+  check('keyboard picks a command', keyboardCommand.startsWith('/'), JSON.stringify(keyboardCommand));
+
   // 4. Agent mentions.
   await typeInComposer('@');
   await waitFor(`document.getElementById('composer-menu').hidden === false`, 5000, 'mention menu');

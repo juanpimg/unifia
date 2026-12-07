@@ -3091,3 +3091,91 @@ body.drawer-open .drawer {
     background: rgba(0, 0, 0, 0.9);
   }
 }
+
+/* Harness process manager */
+.processes__server {
+  margin-left: 4px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.processes__hint {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.processes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.process-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.process-row__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.process-row__name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.process-row__meta {
+  overflow: hidden;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-row__size {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.process-row__stop {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.process-row__stop:disabled {
+  color: var(--faint);
+  opacity: 0.5;
+}
+
+.process-row__empty {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}

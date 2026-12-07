@@ -27,6 +27,9 @@
         <span class="badge" id="harness-badge" hidden></span>
         <span class="badge badge--server" id="server-badge" hidden></span>
       </div>
+      <button class="icon-btn" id="power-btn" type="button" aria-label="Harness processes">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+      </button>
       <div class="conn" id="connection" data-state="connecting" role="status" aria-live="polite" aria-label="Connection: connecting">
         <span class="conn__dot" aria-hidden="true"></span>
         <span class="conn__label" id="connection-label">Connecting</span>
@@ -296,6 +299,23 @@
       </div>
       <ul class="model-list" id="model-list"></ul>
       <p class="form-error" id="model-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog class="sheet" id="processes-dialog" aria-labelledby="processes-title">
+    <div class="sheet__inner">
+      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <h2 class="sheet__title" id="processes-title">Harness processes <span class="processes__server" id="processes-server"></span></h2>
+        <button class="icon-btn" id="processes-close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="processes__hint">Stop the UIs you are not using to free memory. The OpenCode server Unifia talks to stays protected.</p>
+      <ul class="processes-list" id="processes-list"></ul>
+      <div class="sheet__actions">
+        <button class="btn btn--ghost" id="processes-refresh" type="button">Refresh</button>
+      </div>
     </div>
   </dialog>
 

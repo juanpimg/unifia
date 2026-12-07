@@ -5,6 +5,7 @@ mod config;
 mod dsh;
 mod dsh_web;
 mod events;
+mod harnesses;
 mod model;
 mod nodes;
 mod opencode;

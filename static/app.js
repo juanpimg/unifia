@@ -356,6 +356,12 @@
     ui.modelSearch = document.getElementById('model-search');
     ui.modelError = document.getElementById('model-error');
     ui.modelClose = document.getElementById('model-close');
+    ui.powerBtn = document.getElementById('power-btn');
+    ui.processesDialog = document.getElementById('processes-dialog');
+    ui.processesClose = document.getElementById('processes-close');
+    ui.processesRefresh = document.getElementById('processes-refresh');
+    ui.processesList = document.getElementById('processes-list');
+    ui.processesServer = document.getElementById('processes-server');
     ui.goalPhase = document.getElementById('goal-phase');
     ui.goalObjective = document.getElementById('goal-objective');
     ui.goalRounds = document.getElementById('goal-rounds');
@@ -1758,6 +1764,70 @@
     } finally {
       ui.formSubmit.disabled = false;
     }
+  }
+
+  // ---- Harness processes ----
+
+  async function openProcesses() {
+    if (!ui.processesDialog.open) ui.processesDialog.showModal();
+    await loadProcesses();
+  }
+
+  async function loadProcesses() {
+    ui.processesServer.textContent = serverLabel((store.active && store.active.server) || store.server);
+    ui.processesList.replaceChildren(h('li', { class: 'process-row__empty' }, 'Loading…'));
+    try {
+      const data = await api('/api/processes');
+      renderProcesses(Array.isArray(data?.processes) ? data.processes : []);
+    } catch (error) {
+      ui.processesList.replaceChildren(h('li', { class: 'process-row__empty' }, error.message));
+    }
+  }
+
+  function renderProcesses(processes) {
+    ui.processesList.replaceChildren();
+    if (processes.length === 0) {
+      ui.processesList.append(h('li', { class: 'process-row__empty' }, 'No harness UIs running.'));
+      return;
+    }
+    for (const process of processes) {
+      const stop = h(
+        'button',
+        {
+          class: 'process-row__stop',
+          type: 'button',
+          dataset: { stopPid: String(process.pid) },
+          disabled: Boolean(process.protected),
+          title: process.protected ? 'Unifia depends on this process' : `Stop ${process.name}`,
+        },
+        process.protected ? 'Protected' : 'Stop'
+      );
+      ui.processesList.append(
+        h(
+          'li',
+          { class: 'process-row' },
+          h(
+            'span',
+            { class: 'process-row__body' },
+            h('span', { class: 'process-row__name' }, process.name),
+            h('span', { class: 'process-row__meta' }, `${process.detail} · pid ${process.pid}`)
+          ),
+          h('span', { class: 'process-row__size' }, `${process.rssMb} MB`),
+          stop
+        )
+      );
+    }
+  }
+
+  async function stopProcess(pid) {
+    try {
+      const data = await api('/api/processes/stop', { method: 'POST', body: { pid } });
+      const name = data?.stopped?.name || 'process';
+      showToast(`${name} stopped`, 'info');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+    loadProcesses();
   }
 
   // ---- Paging ----
@@ -3840,6 +3910,13 @@
       if (ui.modelDialog.open) ui.modelDialog.close();
     });
     ui.modelSearch.addEventListener('input', renderModelList);
+    ui.powerBtn.addEventListener('click', openProcesses);
+    ui.processesClose.addEventListener('click', () => ui.processesDialog.close());
+    ui.processesRefresh.addEventListener('click', loadProcesses);
+    ui.processesList.addEventListener('click', (event) => {
+      const stop = event.target.closest('[data-stop-pid]');
+      if (stop) stopProcess(Number(stop.dataset.stopPid));
+    });
     document.addEventListener('click', (event) => {
       if (!Object.values(store.dock).some(Boolean)) return;
       if (event.target.closest('#session-dock')) return;
@@ -3887,6 +3964,24 @@
       updateComposerMenu();
     });
     ui.composerInput.addEventListener('keydown', (event) => {
+      // Arrow keys walk the command/mention menu; Enter picks the highlighted one.
+      if (!ui.composerMenu.hidden) {
+        const items = Array.from(ui.composerMenuList.querySelectorAll('.composer-menu__item'));
+        const current = items.findIndex((item) => item.classList.contains('is-active'));
+        if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && items.length) {
+          event.preventDefault();
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          const next = (current + step + items.length) % items.length;
+          items.forEach((item, index) => item.classList.toggle('is-active', index === next));
+          items[next].scrollIntoView({ block: 'nearest' });
+          return;
+        }
+        if (event.key === 'Enter' && current >= 0) {
+          event.preventDefault();
+          items[current].click();
+          return;
+        }
+      }
       if (event.key !== 'Enter' || event.shiftKey) return;
       if (event.isComposing || event.keyCode === 229) return;
       if (ui.sendBtn.disabled) return;
