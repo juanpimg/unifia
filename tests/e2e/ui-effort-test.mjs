@@ -88,6 +88,18 @@ try {
 
   await evaluate(`document.getElementById('menu-btn').click()`);
   await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+  // The drawer collapses projects by default: expand everything before
+  // looking for a specific session.
+  for (let i = 0; i < 12; i += 1) {
+    const more = await evaluate(`(() => {
+      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent.startsWith('Show all'));
+      if (!toggle) return false;
+      toggle.click();
+      return true;
+    })()`);
+    if (!more) break;
+    await sleep(200);
+  }
   await evaluate(`(() => {
     const item = [...document.querySelectorAll('.session-item')].find(i => i.dataset.sessionId === '${SESSION}');
     if (item) item.click();

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Unifia promo</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script src="/node_modules/gsap/dist/gsap.min.js"></script>
+</head>
+<body>
+  <div id="stage">
+    <div class="bg"></div>
+    <div class="vignette"></div>
+
+    <div class="headline" id="headline"><span id="headline-text">two agents.</span></div>
+
+    <div class="hud" id="hud">
+      <span class="hud__dot"></span>
+      <span class="hud__label" id="hud-label">switches</span>
+      <span class="hud__num" id="hud-num">0</span>
+    </div>
+
+    <!-- ============ OpenCode panel ============ -->
+    <section class="panel panel--oc" id="panel-oc">
+      <header class="panel__head">
+        <span class="panel__glyph panel__glyph--oc">OC</span>
+        <span class="panel__name">OpenCode</span>
+        <span class="panel__addr">localhost:4096</span>
+        <span class="panel__dots">•••</span>
+      </header>
+      <div class="tabs" id="oc-tabs">
+        <span class="tab is-on">Fix SSE replay</span>
+        <span class="tab">axum routes</span>
+        <span class="tab">unifia.rs</span>
+      </div>
+      <div class="chat">
+        <div class="msg msg--user">SSE events replay twice after reconnect</div>
+        <div class="msg msg--bot">
+          <div class="msg__who">OpenCode</div>
+          <div class="line w85"></div>
+          <div class="line w60"></div>
+          <pre class="code">GET /api/event
+Last-Event-ID: 42</pre>
+        </div>
+        <div class="working" id="oc-working"><span class="spinner"></span> Working<span class="dots">…</span></div>
+      </div>
+      <footer class="composer">
+        <span class="composer__text" id="oc-input">Ask OpenCode…</span>
+        <span class="composer__caret"></span>
+        <span class="composer__send">↑</span>
+      </footer>
+    </section>
+
+    <!-- ============ DeepSeek panel ============ -->
+    <section class="panel panel--ds" id="panel-ds">
+      <header class="panel__head">
+        <span class="panel__glyph panel__glyph--ds">DS</span>
+        <span class="panel__name">DeepSeek</span>
+        <span class="panel__addr">chat.deepseek.com</span>
+        <span class="panel__dots">•••</span>
+      </header>
+      <div class="tabs" id="ds-tabs">
+        <span class="tab is-on">zstd reader</span>
+        <span class="tab">token auth</span>
+        <span class="tab">goal rounds</span>
+      </div>
+      <div class="chat">
+        <div class="msg msg--user">Refactor the dsh session reader</div>
+        <div class="msg msg--bot">
+          <div class="msg__who">DeepSeek</div>
+          <div class="line w70"></div>
+          <div class="line w90"></div>
+          <pre class="code">session.v4.jsonl.zstd
+→ decode → events</pre>
+        </div>
+        <div class="working" id="ds-working"><span class="spinner"></span> Working<span class="dots">…</span></div>
+      </div>
+      <footer class="composer">
+        <span class="composer__text" id="ds-input">Message DeepSeek…</span>
+        <span class="composer__caret"></span>
+        <span class="composer__send">↑</span>
+      </footer>
+    </section>
+
+    <!-- ============ chaos bits ============ -->
+    <div class="notif" id="notif-1">New message</div>
+    <div class="notif" id="notif-2">New message</div>
+    <div class="notif" id="notif-3">action required</div>
+    <div class="glitch" id="glitch-1"></div>
+    <div class="glitch" id="glitch-2"></div>
+
+    <!-- ============ merge ============ -->
+    <div class="merge" id="merge">
+      <svg class="merge__svg" viewBox="0 0 1920 1080" aria-hidden="true">
+        <defs>
+          <linearGradient id="uni-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#a596ff"/>
+            <stop offset="0.52" stop-color="#7f86ff"/>
+            <stop offset="1" stop-color="#4fd6c3"/>
+          </linearGradient>
+        </defs>
+        <rect id="merge-a" x="-130" y="-130" width="260" height="260" rx="70" fill="none" stroke="#e8e8e8" stroke-width="14"/>
+        <rect id="merge-b" x="-130" y="-130" width="260" height="260" rx="70" fill="none" stroke="#4d6bfe" stroke-width="14"/>
+      </svg>
+      <div class="merge__glow" id="merge-glow"></div>
+    </div>
+
+    <div class="flash" id="flash"></div>
+
+    <!-- ============ Unifia panel ============ -->
+    <section class="panel panel--uni" id="panel-uni">
+      <header class="panel__head panel__head--uni">
+        <img class="panel__logo" src="./icon.svg" alt="">
+        <span class="panel__name panel__name--uni">Unifia</span>
+        <span class="panel__addr" id="uni-addr">one hub · localhost:8080</span>
+        <span class="panel__dots">•••</span>
+      </header>
+      <div class="uni-body">
+        <aside class="uni-list">
+          <div class="uni-list__label" id="uni-list-label">Sessions</div>
+          <div class="uni-item is-on"><span class="badge badge--oc">OC</span> Fix SSE replay</div>
+          <div class="uni-item"><span class="badge badge--ds">DS</span> zstd reader</div>
+          <div class="uni-item"><span class="badge badge--oc">OC</span> QR pairing</div>
+          <div class="uni-item"><span class="badge badge--ds">DS</span> goal rounds</div>
+        </aside>
+        <div class="uni-chat">
+          <div class="msg msg--user">Ship the release</div>
+          <div class="msg msg--bot">
+            <div class="msg__who">Unifia</div>
+            <div class="line w90"></div>
+            <div class="line w70"></div>
+            <div class="line w80"></div>
+          </div>
+          <div class="working working--calm" id="uni-working"><span class="spinner spinner--calm"></span> Working<span class="dots">…</span></div>
+        </div>
+      </div>
+      <footer class="composer composer--uni">
+        <span class="composer__text" id="uni-input">Ask anything, anywhere…</span>
+        <span class="composer__caret"></span>
+        <span class="composer__send">↑</span>
+      </footer>
+    </section>
+
+    <!-- ============ end card ============ -->
+    <div class="endcard" id="endcard">
+      <img class="endcard__logo" src="./icon.svg" alt="">
+      <div class="endcard__word">Unifia</div>
+      <div class="endcard__tag" id="endcard-tag">One hub for OpenCode + dsh.</div>
+      <div class="endcard__rule" id="endcard-rule"></div>
+    </div>
+
+    <!-- ============ cursor ============ -->
+    <svg class="cursor" id="cursor" width="34" height="46" viewBox="0 0 34 46" aria-hidden="true">
+      <path d="M2 2 L2 36 L10 28 L16 43 L23 40 L17 26 L29 26 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+    <svg class="cursor cursor--ghost" id="cursor-g1" width="34" height="46" viewBox="0 0 34 46" aria-hidden="true">
+      <path d="M2 2 L2 36 L10 28 L16 43 L23 40 L17 26 L29 26 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+    <svg class="cursor cursor--ghost" id="cursor-g2" width="34" height="46" viewBox="0 0 34 46" aria-hidden="true">
+      <path d="M2 2 L2 36 L10 28 L16 43 L23 40 L17 26 L29 26 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+  </div>
+  <script src="./scene.js"></script>
+</body>
+</html>

@@ -72,6 +72,18 @@ try {
   const openSession = async (id) => {
     await evaluate(`document.getElementById('menu-btn').click()`);
     await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+  // The drawer collapses projects by default: expand everything before
+  // looking for a specific session.
+  for (let i = 0; i < 12; i += 1) {
+    const more = await evaluate(`(() => {
+      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent.startsWith('Show all'));
+      if (!toggle) return false;
+      toggle.click();
+      return true;
+    })()`);
+    if (!more) break;
+    await sleep(200);
+  }
     const clicked = await evaluate(`(() => {
       const item = [...document.querySelectorAll('.session-item')].find(i => i.dataset.sessionId === '${id}');
       if (!item) return false;
@@ -121,6 +133,26 @@ try {
   check('text files attach as a chip', chip.includes('notas.md'), JSON.stringify(chip));
   await evaluate(`document.querySelector('#composer-attachments .attachment__remove').click()`);
 
+  // 2b. Pasting an image attaches it (Ctrl+V).
+  await evaluate(`(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#c33';
+    context.fillRect(0, 0, 8, 8);
+    const dataUrl = canvas.toDataURL('image/png');
+    const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (c) => c.charCodeAt(0));
+    const file = new File([bytes], 'pasted.png', { type: 'image/png' });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    const event = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    document.getElementById('composer-input').dispatchEvent(event);
+  })()`);
+  await waitFor(`document.querySelectorAll('#composer-attachments .attachment img').length === 1`, 5000, 'pasted image');
+  check('pasting an image attaches it', true);
+  await evaluate(`document.querySelector('#composer-attachments .attachment__remove').click()`);
+
   // 3. Slash commands menu.
   await openSession(BIG_SESSION);
   await typeInComposer('/');
@@ -157,6 +189,29 @@ try {
   //    most recent ones, with a toggle for the rest.
   await evaluate(`document.getElementById('menu-btn').click()`);
   await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+  // The drawer collapses projects by default: expand everything before
+  // looking for a specific session.
+  for (let i = 0; i < 12; i += 1) {
+    const more = await evaluate(`(() => {
+      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent.startsWith('Show all'));
+      if (!toggle) return false;
+      toggle.click();
+      return true;
+    })()`);
+    if (!more) break;
+    await sleep(200);
+  }
+  // Start from the collapsed default state.
+  for (let i = 0; i < 12; i += 1) {
+    const less = await evaluate(`(() => {
+      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent === 'Show less');
+      if (!toggle) return false;
+      toggle.click();
+      return true;
+    })()`);
+    if (!less) break;
+    await sleep(150);
+  }
   const grouping = await evaluate(`(() => {
     const groups = [...document.querySelectorAll('.session-group')].map((g) => ({
       total: Number(g.querySelector('.session-group__count')?.textContent || 0),

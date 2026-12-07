@@ -3728,6 +3728,23 @@
       ui.attachInput.value = '';
       addAttachments(files);
     });
+    ui.composerInput.addEventListener('paste', (event) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      const files = [];
+      for (const item of clipboard.items || []) {
+        if (item.kind !== 'file') continue;
+        const file = item.getAsFile();
+        if (!file) continue;
+        if ((file.type || '').startsWith('image/') || isTextMime(file.type, file.name)) {
+          files.push(file);
+        }
+      }
+      if (files.length === 0) return;
+      // A screenshot has no text companion: swallow the paste entirely.
+      if (!clipboard.getData('text/plain')) event.preventDefault();
+      addAttachments(files);
+    });
     ui.attachments.addEventListener('click', (event) => {
       const remove = event.target.closest('[data-remove-attachment]');
       if (!remove) return;

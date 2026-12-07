@@ -1,1 +1,6 @@
 /target
+
+# promo build artifacts
+promo/node_modules/
+promo/frames/
+promo/out/

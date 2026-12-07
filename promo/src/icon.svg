@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Unifia">
+  <defs>
+    <linearGradient id="unifia-gradient" x1="104" y1="112" x2="408" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a596ff"/>
+      <stop offset="0.52" stop-color="#7f86ff"/>
+      <stop offset="1" stop-color="#4fd6c3"/>
+    </linearGradient>
+    <mask id="unifia-overlap" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <rect x="238" y="194" width="166" height="166" rx="46" fill="none" stroke="#000" stroke-width="44"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#0b0d10"/>
+  <rect x="108" y="152" width="174" height="174" rx="48" fill="none" stroke="url(#unifia-gradient)" stroke-width="30" mask="url(#unifia-overlap)"/>
+  <rect x="238" y="194" width="166" height="166" rx="46" fill="none" stroke="url(#unifia-gradient)" stroke-width="30"/>
+</svg>
