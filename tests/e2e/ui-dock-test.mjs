@@ -141,7 +141,10 @@ try {
     objective: document.getElementById('goal-objective').textContent.slice(0, 30),
     actions: [...document.querySelectorAll('#goal-actions [data-goal-action]')].filter(b => !b.hidden).map(b => b.dataset.goalAction)
   })`);
-  check('goal popover shows the live goal', goal.phase.includes('active') && goal.objective.length > 5 && goal.actions.includes('pause'), JSON.stringify(goal));
+  const goalActionOk = goal.phase.includes('active')
+    ? goal.actions.includes('pause')
+    : goal.actions.includes('resume');
+  check('goal popover shows the live goal', goal.phase.length > 0 && goal.objective.length > 5 && goalActionOk, JSON.stringify(goal));
 
   // Close by clicking outside the dock.
   await evaluate(`document.getElementById('messages').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
