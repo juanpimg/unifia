@@ -8,8 +8,8 @@ All notable changes to Unifia are documented here. The format follows
 
 ### Added
 - Multi-machine support: a master hub can register other Unifia nodes
-  (`unifia join`), proxy their API (including SSE) and switch between them
-  from a server picker in the UI.
+  (`unifia join`), proxy their API (including SSE) and merge every machine's
+  sessions into one labelled list.
 
 ## [0.2.0] - 2026-12-07
 

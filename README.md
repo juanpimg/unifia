@@ -59,9 +59,11 @@ One hub can aggregate others: run Unifia on every machine, then on the others
 unifia join http://<master>:3000 --token <master-token>
 ```
 
-The master gets a **server picker** in the drawer and proxies each node's API
-(including the event stream) over Tailscale, injecting the node token
-server-side. See [docs/connect-machines.md](docs/connect-machines.md) for the
+The master merges every machine's sessions into **one labelled list** (the
+drawer shows which PC each project and session belongs to) and proxies each
+node's API - including the event stream - over Tailscale, injecting the node
+token server-side. A server picker only chooses where *new* sessions are
+created. See [docs/connect-machines.md](docs/connect-machines.md) for the
 full walkthrough and a ready-to-paste agent prompt.
 
 ## Configuration (environment)

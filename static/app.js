@@ -80,6 +80,7 @@
       attempt: 0,
       everConnected: false,
       needsResync: false,
+      nodes: new Map(),
     },
     dom: {
       messages: new Map(),
@@ -123,7 +124,13 @@
   }
 
   function sessionKey(session) {
-    return `${session.harness || ''}:${session.id || ''}`;
+    const server = session.server || 'local';
+    return `${server}|${session.harness || ''}:${session.id || ''}`;
+  }
+
+  function serverLabel(server) {
+    if (!server || server === 'local') return 'this PC';
+    return server;
   }
 
   function toolDomKey(messageId, callId) {
@@ -222,12 +229,16 @@
   // 2. API helper
   // =========================================================================
 
-  function apiBase() {
-    return store.server === 'local' ? '' : `/remote/${encodeURIComponent(store.server)}`;
+  function apiBase(server) {
+    const name = server || 'local';
+    return name === 'local' ? '' : `/remote/${encodeURIComponent(name)}`;
   }
 
-  async function api(path, { method = 'GET', body, signal, local = false } = {}) {
-    const url = local || !path.startsWith('/api/') ? path : `${apiBase()}${path}`;
+  async function api(path, { method = 'GET', body, signal, local = false, server } = {}) {
+    // Session-scoped calls follow the open session's machine; everything else
+    // uses the selected target server.
+    const target = server || (store.active && store.active.server) || store.server || 'local';
+    const url = local || !path.startsWith('/api/') ? path : `${apiBase(target)}${path}`;
     const options = { method, signal, headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
@@ -433,7 +444,7 @@
 
   async function loadStatus() {
     try {
-      store.status = await api('/api/status');
+      store.status = await api('/api/status', { server: store.server });
       const opencode = store.status && store.status.opencode;
       if (opencode && opencode.available && opencode.compatible === false && !versionWarned) {
         versionWarned = true;
@@ -466,6 +477,8 @@
       store.nodes = [];
     }
     renderServerSelect();
+    syncNodeEvents();
+    loadSessions();
   }
 
   function renderServerSelect() {
@@ -477,33 +490,21 @@
     ui.serverSelect.value = store.server;
   }
 
-  function switchServer(name) {
+  function setTargetServer(name) {
     if (name === store.server) return;
     store.server = name;
-    store.active = null;
-    store.messages = [];
-    store.permission = null;
-    store.forms = [];
-    store.todos = [];
-    store.expandedProjects.clear();
-    resetDock();
-    renderMessages();
-    renderHeader();
-    renderDock();
-    renderForms();
-    renderComposer();
-    closeDrawer({ restoreFocus: false });
-    connectEvents();
     loadStatus();
     loadProjects();
-    loadSessions();
+    populateTargetSelects();
+    renderHeader();
+    renderComposer();
     renderServerSelect();
-    showToast(name === 'local' ? 'Viewing this device' : `Viewing ${name}`, 'info');
+    showToast(name === 'local' ? 'New sessions on this PC' : `New sessions on ${name}`, 'info');
   }
 
   async function loadProjects() {
     try {
-      const data = await api('/api/projects');
+      const data = await api('/api/projects', { server: store.server });
       store.projects = Array.isArray(data && data.projects) ? data.projects.slice() : [];
       store.projects.sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0));
     } catch {
@@ -530,20 +531,28 @@
     const params = new URLSearchParams({ limit: '200' });
     if (store.filters.harness !== 'all') params.set('harness', store.filters.harness);
     if (store.filters.q.trim()) params.set('q', store.filters.q.trim());
-    try {
-      const data = await api(`/api/sessions?${params.toString()}`);
-      if (token !== store.sessionsToken) return;
-      store.sessions = Array.isArray(data && data.sessions) ? data.sessions : [];
-    } catch (error) {
-      if (token !== store.sessionsToken) return;
-      store.sessionsError = error.message;
-      if (announce) showToast(error.message, 'error');
-    } finally {
-      if (token === store.sessionsToken) {
-        store.sessionsLoading = false;
-        renderDrawer();
+    const servers = ['local', ...store.nodes.map((node) => node.name)];
+    const results = await Promise.allSettled(
+      servers.map((server) => api(`/api/sessions?${params.toString()}`, { server }))
+    );
+    if (token !== store.sessionsToken) return;
+    const merged = [];
+    let firstError = null;
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled' && result.value && Array.isArray(result.value.sessions)) {
+        for (const session of result.value.sessions) merged.push({ ...session, server: servers[index] });
+      } else if (result.status === 'rejected') {
+        firstError = firstError || `${serverLabel(servers[index])}: ${result.reason && result.reason.message}`;
       }
+    });
+    merged.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    store.sessions = merged;
+    store.sessionsLoading = false;
+    if (firstError) {
+      store.sessionsError = merged.length === 0 ? firstError : null;
+      if (merged.length === 0 && announce) showToast(firstError, 'error');
     }
+    renderDrawer();
   }
 
   function fillHarnessSelect(select, selected, { compact = false } = {}) {
@@ -722,8 +731,10 @@
     const groups = new Map();
     for (const session of store.sessions) {
       const path = session.project || '';
-      if (!groups.has(path)) groups.set(path, { path, sessions: [], last: 0, running: 0 });
-      const group = groups.get(path);
+      const server = session.server || 'local';
+      const key = `${server}|${path}`;
+      if (!groups.has(key)) groups.set(key, { key, server, path, sessions: [], last: 0, running: 0 });
+      const group = groups.get(key);
       group.sessions.push(session);
       group.last = Math.max(group.last, Number(session.updatedAt) || 0);
       if (session.running) group.running += 1;
@@ -753,7 +764,12 @@
           projectName(group.path),
           h('span', { class: 'session-group__count' }, String(group.sessions.length))
         ),
-        h('span', { class: 'session-group__path', title: group.path }, group.path || 'No project')
+        h(
+          'span',
+          { class: 'session-group__path', title: group.path },
+          h('span', { class: 'session-group__server' }, serverLabel(group.server)),
+          ` ${group.path || 'No project'}`
+        )
       );
       // Default view per project: only what is working, or else the three
       // most recent sessions; everything else hides behind a toggle.
@@ -799,7 +815,11 @@
     const item = h('button', {
       class: `session-item${active ? ' is-active' : ''}`,
       type: 'button',
-      dataset: { harness: session.harness || '', sessionId: session.id || '' },
+      dataset: {
+        harness: session.harness || '',
+        sessionId: session.id || '',
+        server: session.server || 'local',
+      },
     });
     if (active) item.setAttribute('aria-current', 'true');
 
@@ -812,7 +832,8 @@
     const meta = h('span', { class: 'session-item__meta' });
     const harnessClass = HARNESSES.includes(session.harness) ? session.harness : 'other';
     meta.append(
-      h('span', { class: `badge badge--sm badge--${harnessClass}` }, HARNESS_LABEL[session.harness] || session.harness || 'session')
+      h('span', { class: `badge badge--sm badge--${harnessClass}` }, HARNESS_LABEL[session.harness] || session.harness || 'session'),
+      h('span', { class: 'badge badge--sm badge--server' }, serverLabel(session.server))
     );
     const running = h(
       'span',
@@ -857,8 +878,9 @@
     patchSessionItem(stored);
   }
 
-  function findStoreSession(harness, sessionId) {
-    return store.sessions.find((session) => session.harness === harness && String(session.id) === String(sessionId)) || null;
+  function findStoreSession(harness, sessionId, server = 'local') {
+    const key = `${server}|${harness}:${sessionId}`;
+    return store.sessions.find((session) => sessionKey(session) === key) || null;
   }
 
   // =========================================================================
@@ -871,8 +893,9 @@
     ui.appTitle.textContent = title;
     ui.appTitle.title = active ? title : '';
     document.title = active ? `${title} · ${APP_TITLE}` : APP_TITLE;
-    ui.serverBadge.hidden = store.server === 'local';
-    ui.serverBadge.textContent = store.server === 'local' ? '' : store.server;
+    const badgeServer = (active && active.server) || store.server || 'local';
+    ui.serverBadge.hidden = badgeServer === 'local';
+    ui.serverBadge.textContent = badgeServer === 'local' ? '' : badgeServer;
     if (active) {
       ui.harnessBadge.hidden = false;
       ui.harnessBadge.textContent = HARNESS_LABEL[active.harness] || active.harness || 'session';
@@ -975,7 +998,9 @@
       const data = await api(detailUrl(null));
       if (token !== store.detailToken) return;
       if (!store.active || sessionKey(store.active) !== key) return;
-      if (data && data.session) store.active = { ...data.session };
+      if (data && data.session) {
+        store.active = { ...data.session, server: store.active.server || 'local' };
+      }
       store.messages = data && Array.isArray(data.messages) ? data.messages : [];
       store.todos = data && Array.isArray(data.todos) ? data.todos : [];
       store.paging = {
@@ -1039,7 +1064,7 @@
   let draftTimer = null;
 
   function draftKey(session) {
-    return `unifia.draft.${store.server}.${session.harness}:${session.id}`;
+    return `unifia.draft.${session.server || 'local'}.${session.harness}:${session.id}`;
   }
 
   function readDraft(session) {
@@ -1333,7 +1358,10 @@
     try {
       const data = await api(sessionEndpoint('subagents'));
       if (!store.active || sessionKey(store.active) !== key) return;
-      store.subagents = Array.isArray(data?.subagents) ? data.subagents : [];
+      const server = store.active.server || 'local';
+      store.subagents = Array.isArray(data?.subagents)
+        ? data.subagents.map((sub) => ({ ...sub, server }))
+        : [];
     } catch {
       if (!store.active || sessionKey(store.active) !== key) return;
       store.subagents = [];
@@ -1808,7 +1836,7 @@
   function notifyTurnEnd(event) {
     if (!store.notifications || !document.hidden) return;
     if (!notificationsSupported() || Notification.permission !== 'granted') return;
-    const session = findStoreSession(event.harness, event.sessionId) || store.active;
+    const session = findStoreSession(event.harness, event.sessionId, event.server) || store.active;
     const last = [...store.messages].reverse().find((message) => message.role === 'assistant');
     const snippet = last
       ? last.parts.filter((part) => part.type === 'text').map((part) => part.text).join(' ').slice(0, 120)
@@ -2059,7 +2087,7 @@
         }
         const created = await api('/api/sessions', { method: 'POST', body: { harness, project } });
         if (!created || !created.session) throw new Error('The session could not be created.');
-        store.active = { ...created.session };
+        store.active = { ...created.session, server: store.server || 'local' };
         store.messages = [];
         store.messageLoading = false;
         store.messageError = null;
@@ -3228,7 +3256,7 @@
     }
 
     setConnection(store.stream.everConnected ? 'reconnecting' : 'connecting');
-    const source = new EventSource(`${apiBase()}/api/events`);
+    const source = new EventSource(`${apiBase('local')}/api/events`);
     store.stream.source = source;
 
     source.onopen = () => {
@@ -3244,7 +3272,7 @@
 
     source.onmessage = (event) => {
       if (store.stream.source !== source) return;
-      handleSseData(event.data);
+      handleSseData(event.data, 'local');
     };
 
     source.onerror = () => {
@@ -3259,6 +3287,30 @@
       setConnection(navigator.onLine ? 'reconnecting' : 'offline');
       scheduleReconnect();
     };
+
+    syncNodeEvents();
+  }
+
+  /// One background event stream per node so their sessions update live too.
+  function syncNodeEvents() {
+    if (!('EventSource' in window) || !navigator.onLine) return;
+    const wanted = new Set(store.nodes.map((node) => node.name));
+    for (const [name, source] of store.stream.nodes) {
+      if (wanted.has(name)) continue;
+      try {
+        source.close();
+      } catch {
+        // Ignore a stale source.
+      }
+      store.stream.nodes.delete(name);
+    }
+    for (const name of wanted) {
+      if (store.stream.nodes.has(name)) continue;
+      const source = new EventSource(`${apiBase(name)}/api/events`);
+      source.onmessage = (event) => handleSseData(event.data, name);
+      source.onerror = () => {};
+      store.stream.nodes.set(name, source);
+    }
   }
 
   function scheduleReconnect() {
@@ -3307,12 +3359,13 @@
     return Boolean(
       store.active &&
         event &&
+        (event.server || 'local') === (store.active.server || 'local') &&
         event.harness === store.active.harness &&
         String(event.sessionId) === String(store.active.id)
     );
   }
 
-  function handleSseData(raw) {
+  function handleSseData(raw, server = 'local') {
     let event;
     try {
       event = JSON.parse(raw);
@@ -3320,6 +3373,7 @@
       return;
     }
     if (!event || typeof event !== 'object') return;
+    event.server = server;
 
     switch (event.type) {
       case 'hello':
@@ -3379,7 +3433,7 @@
 
   function handleSessionStatus(event) {
     const running = event.status === 'running';
-    const session = findStoreSession(event.harness, event.sessionId);
+    const session = findStoreSession(event.harness, event.sessionId, event.server);
     if (session) {
       session.running = running;
       patchSessionItem(session);
@@ -3420,7 +3474,8 @@
     // dsh creates its session on the first prompt: the hub announces the real
     // id and replaces the local draft.
     const replaces = event.replaces ? String(event.replaces) : null;
-    if (replaces && store.active && String(store.active.id) === replaces) {
+    const sameServer = (event.server || 'local') === ((store.active && store.active.server) || 'local');
+    if (replaces && store.active && String(store.active.id) === replaces && sameServer) {
       const draftText = readDraft(store.active);
       store.active.id = event.sessionId;
       store.active.draft = false;
@@ -3444,6 +3499,7 @@
       {
         id: event.sessionId,
         harness: event.harness,
+        server: event.server || 'local',
         project: event.project,
         title: event.title || 'New session',
         createdAt: Date.now(),
@@ -3493,7 +3549,7 @@
   }
 
   function handleSessionUpdated(event) {
-    const session = findStoreSession(event.harness, event.sessionId);
+    const session = findStoreSession(event.harness, event.sessionId, event.server);
     if (session) {
       session.title = event.title || session.title;
       patchSessionItem(session);
@@ -3673,7 +3729,7 @@
 
   function bindEvents() {
     ui.menuBtn.addEventListener('click', openDrawer);
-    ui.serverSelect.addEventListener('change', () => switchServer(ui.serverSelect.value));
+    ui.serverSelect.addEventListener('change', () => setTargetServer(ui.serverSelect.value));
     ui.drawerClose.addEventListener('click', () => closeDrawer());
     ui.drawerBackdrop.addEventListener('click', () => closeDrawer());
 
@@ -3723,8 +3779,12 @@
       if (!item) return;
       const harness = item.dataset.harness;
       const sessionId = item.dataset.sessionId;
+      const server = item.dataset.server || 'local';
       const session = store.sessions.find(
-        (entry) => entry.harness === harness && String(entry.id) === String(sessionId)
+        (entry) =>
+          (entry.server || 'local') === server &&
+          entry.harness === harness &&
+          String(entry.id) === String(sessionId)
       );
       if (session) openSession(session);
     });

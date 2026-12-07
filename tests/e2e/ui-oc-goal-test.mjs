@@ -116,6 +116,7 @@ try {
   })()`);
   if (!clicked) throw new Error('session not found in drawer');
 
+  await waitFor(`document.getElementById('goal-toggle').hidden === false`, 15000, 'goal pill');
   await evaluate(`document.getElementById('goal-toggle').click()`);
   await waitFor(`document.getElementById('goal-popover').hidden === false`, 15000, 'goal popover');
   const bar = await evaluate(`({

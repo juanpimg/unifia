@@ -40,12 +40,15 @@ The master verifies the node answers `/api/status` before saving it.
 
 ## 4. Use it
 
-Open the master UI, open the drawer and pick the node in the **server** picker.
-Every session, goal, model or form of that machine is then driven through the
-node, with its own token injected by the master (it never reaches the
-browser). The header shows a badge with the node name while you are in it.
+Open the master UI: the drawer shows **one merged list** with the sessions of
+every machine. Each project group is labelled with its machine (`this PC`,
+`jp-3`, …) and every session carries a small server badge, so you can tell at a
+glance where it lives. Opening a session routes all of its calls (messages,
+goals, models, forms, subagents) to the right node, with its token injected by
+the master (it never reaches the browser).
 
-Switch back to **This device** at any time.
+The **server picker** at the top of the drawer only chooses where *new*
+sessions are created; it does not switch the view.
 
 ## Managing nodes
 
