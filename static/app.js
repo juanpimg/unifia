@@ -42,6 +42,9 @@
     sessionsToken: 0,
     filters: { harness: 'all', q: '' },
     expandedProjects: new Set(),
+    drawerView: 'recents',
+    recentsEditing: false,
+    recents: { order: [], hidden: [], seen: {} },
     active: null,
     messages: [],
     messageLoading: false,
@@ -324,6 +327,8 @@
     ui.refreshSessions = document.getElementById('refresh-sessions');
     ui.harnessFilters = document.getElementById('harness-filters');
     ui.sessionList = document.getElementById('session-list');
+    ui.drawerViews = document.querySelector('.drawer__views');
+    ui.recentsEdit = document.getElementById('recents-edit');
     ui.newSessionDialog = document.getElementById('new-session-dialog');
     ui.newSessionForm = document.getElementById('new-session-form');
     ui.newHarness = document.getElementById('new-harness');
@@ -387,6 +392,7 @@
 
   function init() {
     cacheDom();
+    loadRecents();
     try {
       store.notifications = localStorage.getItem('unifia.notifications') === '1';
     } catch {}
@@ -398,6 +404,7 @@
     renderDock();
     renderMessages();
     renderDrawer();
+    setDrawerView(store.drawerView);
     setConnection('connecting');
     connectEvents();
     loadStatus();
@@ -554,6 +561,7 @@
     });
     merged.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
     store.sessions = merged;
+    mergeRecents();
     store.sessionsLoading = false;
     if (firstError) {
       store.sessionsError = merged.length === 0 ? firstError : null;
@@ -677,7 +685,132 @@
     }
   }
 
+  const RECENTS_KEY = 'unifia.recents';
+
+  function recentKey(session) {
+    return `${session.server || 'local'}|${session.harness}:${session.id}`;
+  }
+
+  function loadRecents() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RECENTS_KEY) || '{}');
+      store.recents = {
+        order: Array.isArray(raw.order) ? raw.order.filter((key) => typeof key === 'string') : [],
+        hidden: Array.isArray(raw.hidden) ? raw.hidden.filter((key) => typeof key === 'string') : [],
+        seen: raw.seen && typeof raw.seen === 'object' ? raw.seen : {},
+      };
+    } catch {
+      store.recents = { order: [], hidden: [], seen: {} };
+    }
+    try {
+      store.drawerView = localStorage.getItem('unifia.drawerView') === 'projects' ? 'projects' : 'recents';
+    } catch {}
+  }
+
+  function saveRecents() {
+    try {
+      localStorage.setItem(RECENTS_KEY, JSON.stringify(store.recents));
+    } catch {}
+  }
+
+  /// Keep the manual order but float sessions with new activity to the top.
+  function mergeRecents() {
+    const seen = store.recents.seen || {};
+    const keys = new Set(store.sessions.map(recentKey));
+    const known = store.recents.order.filter((key) => keys.has(key));
+    const fresh = store.sessions
+      .filter((session) => {
+        const at = Number(session.updatedAt) || 0;
+        return !seen[recentKey(session)] || at > seen[recentKey(session)];
+      })
+      .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+      .map(recentKey);
+    const freshSet = new Set(fresh);
+    store.recents.order = [...fresh, ...known.filter((key) => !freshSet.has(key))];
+    store.recents.hidden = store.recents.hidden.filter((key) => keys.has(key));
+    store.recents.seen = {};
+    for (const session of store.sessions) {
+      store.recents.seen[recentKey(session)] = Number(session.updatedAt) || 0;
+    }
+    saveRecents();
+  }
+
+  function recentSessions() {
+    const byKey = new Map(store.sessions.map((session) => [recentKey(session), session]));
+    return store.recents.order
+      .map((key) => byKey.get(key))
+      .filter((session) => session && !store.recents.hidden.includes(recentKey(session)));
+  }
+
+  function setDrawerView(view) {
+    store.drawerView = view === 'projects' ? 'projects' : 'recents';
+    try {
+      localStorage.setItem('unifia.drawerView', store.drawerView);
+    } catch {}
+    for (const button of ui.drawerViews.querySelectorAll('[data-drawer-view]')) {
+      const active = button.dataset.drawerView === store.drawerView;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+    }
+    ui.recentsEdit.hidden = store.drawerView !== 'recents';
+    renderSessionList();
+  }
+
+  function renderRecentsView() {
+    const sessions = recentSessions();
+    store.dom.sessions.clear();
+    ui.sessionList.replaceChildren();
+    if (sessions.length === 0) {
+      ui.sessionList.append(
+        h(
+          'div',
+          { class: 'recents-empty' },
+          'Nothing in recents.',
+          h('br'),
+          h(
+            'button',
+            { class: 'btn btn--ghost btn--compact', type: 'button', dataset: { action: 'show-projects' } },
+            'Browse projects'
+          )
+        )
+      );
+      return;
+    }
+    for (const session of sessions) {
+      const item = createSessionItem(session);
+      store.dom.sessions.set(sessionKey(session), item);
+      if (!store.recentsEditing) {
+        ui.sessionList.append(item);
+        continue;
+      }
+      const key = recentKey(session);
+      const index = store.recents.order.indexOf(key);
+      ui.sessionList.append(
+        h(
+          'div',
+          { class: 'recent-row' },
+          item,
+          h(
+            'div',
+            { class: 'recent-controls' },
+            h('button', { class: 'recent-control', type: 'button', 'aria-label': `Move ${session.title} up`, dataset: { action: 'recent-up', key }, disabled: index <= 0 }, '↑'),
+            h('button', { class: 'recent-control', type: 'button', 'aria-label': `Move ${session.title} down`, dataset: { action: 'recent-down', key }, disabled: index < 0 || index >= store.recents.order.length - 1 }, '↓'),
+            h('button', { class: 'recent-control recent-control--danger', type: 'button', 'aria-label': `Remove ${session.title} from recents`, dataset: { action: 'recent-hide', key } }, '✕')
+          )
+        )
+      );
+    }
+  }
+
   function renderSessionList() {
+    if (store.drawerView === 'projects') {
+      renderProjectsView();
+      return;
+    }
+    renderRecentsView();
+  }
+
+  function renderProjectsView() {
     const previousScroll = ui.sessionList.scrollTop;
     store.dom.sessions.clear();
     ui.sessionList.replaceChildren();
@@ -3835,6 +3968,38 @@
     ui.targetNew.addEventListener('click', () => openNewSessionDialog());
 
     ui.refreshSessions.addEventListener('click', () => loadSessions({ announce: true }));
+    ui.drawerViews.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-drawer-view]');
+      if (tab) setDrawerView(tab.dataset.drawerView);
+    });
+    ui.recentsEdit.addEventListener('click', () => {
+      store.recentsEditing = !store.recentsEditing;
+      ui.recentsEdit.setAttribute('aria-pressed', String(store.recentsEditing));
+      renderSessionList();
+    });
+    ui.sessionList.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-action]');
+      if (!action) return;
+      const kind = action.dataset.action;
+      if (kind === 'show-projects') {
+        setDrawerView('projects');
+        return;
+      }
+      if (!kind.startsWith('recent-')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const key = action.dataset.key;
+      const index = store.recents.order.indexOf(key);
+      if (kind === 'recent-up' && index > 0) {
+        [store.recents.order[index - 1], store.recents.order[index]] = [store.recents.order[index], store.recents.order[index - 1]];
+      } else if (kind === 'recent-down' && index >= 0 && index < store.recents.order.length - 1) {
+        [store.recents.order[index + 1], store.recents.order[index]] = [store.recents.order[index], store.recents.order[index + 1]];
+      } else if (kind === 'recent-hide') {
+        store.recents.hidden.push(key);
+      }
+      saveRecents();
+      renderSessionList();
+    });
     ui.searchInput.addEventListener('input', () => {
       store.filters.q = ui.searchInput.value;
       if (searchTimer) clearTimeout(searchTimer);

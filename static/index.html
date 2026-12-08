@@ -220,6 +220,14 @@
       </button>
     </div>
 
+    <div class="drawer__views" role="tablist" aria-label="Session views">
+      <button class="drawer-view is-active" type="button" role="tab" aria-selected="true" data-drawer-view="recents">Recents</button>
+      <button class="drawer-view" type="button" role="tab" aria-selected="false" data-drawer-view="projects">Projects</button>
+      <button class="icon-btn icon-btn--small drawer__edit" id="recents-edit" type="button" aria-label="Edit recents" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 20 4.5-1 9-9a2.1 2.1 0 0 0-3-3l-9 9L4 20Z"/><path d="m13.5 6.5 4 4"/></svg>
+      </button>
+    </div>
+
     <div class="filter-chips" id="harness-filters" role="group" aria-label="Filter sessions by harness">
       <button class="chip is-active" type="button" data-harness="all" aria-pressed="true">All</button>
       <button class="chip" type="button" data-harness="opencode" aria-pressed="false">OpenCode</button>

@@ -3194,3 +3194,77 @@ body.drawer-open .drawer {
   font-size: 11px;
   font-weight: 650;
 }
+
+/* Drawer views: flat recents vs project groups */
+.drawer__views {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  align-items: center;
+  padding: 0 14px 8px;
+}
+
+.drawer-view {
+  flex: 1 1 auto;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.drawer-view.is-active {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.drawer__edit[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.recent-row {
+  display: flex;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.recent-row .session-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recent-controls {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+}
+
+.recent-control {
+  min-width: 34px;
+  min-height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.recent-control--danger {
+  color: var(--danger);
+}
+
+.recent-control:disabled {
+  opacity: 0.35;
+}
+
+.recents-empty {
+  padding: 14px 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}

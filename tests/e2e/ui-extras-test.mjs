@@ -197,6 +197,8 @@ try {
   //    most recent ones, with a toggle for the rest.
   await evaluate(`document.getElementById('menu-btn').click()`);
   await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+  await evaluate(`document.querySelector('[data-drawer-view="projects"]').click()`);
+  await sleep(300);
   // The drawer collapses projects by default: expand everything before
   // looking for a specific session.
   for (let i = 0; i < 12; i += 1) {
