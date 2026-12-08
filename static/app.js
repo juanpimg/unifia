@@ -318,8 +318,6 @@
     ui.stopBtn = document.getElementById('stop-btn');
     ui.drawerBackdrop = document.getElementById('drawer-backdrop');
     ui.drawer = document.getElementById('drawer');
-    ui.serverRow = document.getElementById('server-row');
-    ui.serverSelect = document.getElementById('server-select');
     ui.serverBadge = document.getElementById('server-badge');
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
@@ -490,30 +488,8 @@
     } catch {
       store.nodes = [];
     }
-    renderServerSelect();
     syncNodeEvents();
     loadSessions();
-  }
-
-  function renderServerSelect() {
-    ui.serverRow.hidden = store.nodes.length === 0;
-    ui.serverSelect.replaceChildren(
-      h('option', { value: 'local' }, 'This device'),
-      ...store.nodes.map((node) => h('option', { value: node.name }, node.name))
-    );
-    ui.serverSelect.value = store.server;
-  }
-
-  function setTargetServer(name) {
-    if (name === store.server) return;
-    store.server = name;
-    loadStatus();
-    loadProjects();
-    populateTargetSelects();
-    renderHeader();
-    renderComposer();
-    renderServerSelect();
-    showToast(name === 'local' ? 'New sessions on this PC' : `New sessions on ${name}`, 'info');
   }
 
   async function loadProjects() {
@@ -3960,7 +3936,6 @@
 
   function bindEvents() {
     ui.menuBtn.addEventListener('click', openDrawer);
-    ui.serverSelect.addEventListener('change', () => setTargetServer(ui.serverSelect.value));
     ui.drawerClose.addEventListener('click', () => closeDrawer());
     ui.drawerBackdrop.addEventListener('click', () => closeDrawer());
 
