@@ -442,6 +442,28 @@ impl OpenCodeClient {
         Ok(out)
     }
 
+    pub async fn update_session(&self, id: &str, body: Value) -> Result<()> {
+        self.request(
+            reqwest::Method::PATCH,
+            &format!("/api/session/{id}"),
+            None,
+            Some(body),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete_session(&self, id: &str) -> Result<()> {
+        self.request(
+            reqwest::Method::DELETE,
+            &format!("/api/session/{id}"),
+            None,
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn session(&self, id: &str) -> Result<SessionSummary> {
         let path = format!("/api/session/{id}");
         let detail = self.request(reqwest::Method::GET, &path, None, None);

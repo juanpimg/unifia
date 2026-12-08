@@ -3268,3 +3268,142 @@ body.drawer-open .drawer {
   font-size: 12.5px;
   text-align: center;
 }
+
+/* Session actions menu */
+.header-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 8px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  animation: pop-in 120ms ease;
+}
+
+.header-menu button {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.header-menu button:active,
+.header-menu button:hover {
+  background: var(--surface-2);
+}
+
+.header-menu__danger {
+  color: var(--danger) !important;
+}
+
+.app-bar__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.processes-section-label {
+  margin: 8px 0 2px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.machines-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.machine-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.machine-row__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.machine-row__dot.is-online {
+  background: var(--ok);
+}
+
+.machine-row__name {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.machine-row__url {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-row__remove {
+  flex: 0 0 auto;
+  min-width: 32px;
+  min-height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.machines-add {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.machines-add input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.machines-add input#machine-token,
+.machines-add button {
+  grid-column: 1 / -1;
+}

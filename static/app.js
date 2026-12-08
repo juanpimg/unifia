@@ -360,11 +360,18 @@
     ui.modelError = document.getElementById('model-error');
     ui.modelClose = document.getElementById('model-close');
     ui.powerBtn = document.getElementById('power-btn');
+    ui.sessionMenuBtn = document.getElementById('session-menu-btn');
+    ui.headerMenu = document.getElementById('header-menu');
     ui.processesDialog = document.getElementById('processes-dialog');
     ui.processesClose = document.getElementById('processes-close');
     ui.processesRefresh = document.getElementById('processes-refresh');
     ui.processesList = document.getElementById('processes-list');
     ui.processesStart = document.getElementById('processes-start');
+    ui.machinesList = document.getElementById('machines-list');
+    ui.machineName = document.getElementById('machine-name');
+    ui.machineUrl = document.getElementById('machine-url');
+    ui.machineToken = document.getElementById('machine-token');
+    ui.machineJoin = document.getElementById('machine-join');
     ui.processesServer = document.getElementById('processes-server');
     ui.goalPhase = document.getElementById('goal-phase');
     ui.goalObjective = document.getElementById('goal-objective');
@@ -1009,6 +1016,8 @@
     ui.appTitle.textContent = title;
     ui.appTitle.title = active ? title : '';
     document.title = active ? `${title} · ${APP_TITLE}` : APP_TITLE;
+    ui.sessionMenuBtn.hidden = !(active && active.harness === 'opencode');
+    if (ui.sessionMenuBtn.hidden) closeSessionMenu();
     const badgeServer = (active && active.server) || store.server || 'local';
     ui.serverBadge.hidden = badgeServer === 'local';
     ui.serverBadge.textContent = badgeServer === 'local' ? '' : badgeServer;
@@ -1876,6 +1885,97 @@
     }
   }
 
+  // ---- Session actions ----
+
+  function closeSessionMenu() {
+    ui.headerMenu.hidden = true;
+    ui.sessionMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function sessionPath() {
+    return `/api/sessions/${encodeURIComponent(store.active.harness)}/${encodeURIComponent(store.active.id)}`;
+  }
+
+  function closeActiveSession() {
+    store.active = null;
+    store.messages = [];
+    renderMessages();
+    renderHeader();
+    renderComposer();
+  }
+
+  function renameActiveSession() {
+    if (!store.active) return;
+    closeSessionMenu();
+    const input = h('input', {
+      class: 'app-bar__rename',
+      value: store.active.title || '',
+      'aria-label': 'Session title',
+    });
+    ui.appTitle.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return;
+      done = true;
+      const title = input.value.trim();
+      input.replaceWith(ui.appTitle);
+      if (!save || !title || !store.active || title === store.active.title) return;
+      try {
+        await api(sessionPath(), { method: 'PATCH', body: { title } });
+        const listed = findStoreSession(store.active.harness, store.active.id, store.active.server);
+        store.active.title = title;
+        if (listed) {
+          listed.title = title;
+          patchSessionItem(listed);
+        }
+        renderHeader();
+        showToast('Session renamed', 'info');
+      } catch (error) {
+        showToast(error.message, 'error');
+      }
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', () => finish(false));
+  }
+
+  async function archiveActiveSession() {
+    if (!store.active) return;
+    closeSessionMenu();
+    try {
+      await api(sessionPath(), { method: 'PATCH', body: { archived: true } });
+      showToast('Session archived', 'info');
+      closeActiveSession();
+      loadSessions();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  async function deleteActiveSession() {
+    if (!store.active) return;
+    const title = store.active.title || 'this session';
+    closeSessionMenu();
+    if (!window.confirm(`Delete "${title}"?`)) return;
+    try {
+      await api(sessionPath(), { method: 'DELETE' });
+      showToast('Session deleted', 'info');
+      closeActiveSession();
+      loadSessions();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
   // ---- Harness processes ----
 
   async function openProcesses() {
@@ -1885,6 +1985,7 @@
 
   async function loadProcesses() {
     ui.processesServer.textContent = serverLabel((store.active && store.active.server) || store.server);
+    renderMachines();
     ui.processesList.replaceChildren(h('li', { class: 'process-row__empty' }, 'Loading…'));
     try {
       const data = await api('/api/processes');
@@ -1902,6 +2003,63 @@
       showToast(error.message, 'error');
     }
     loadProcesses();
+  }
+
+  function renderMachines() {
+    ui.machinesList.replaceChildren();
+    if (store.nodes.length === 0) {
+      ui.machinesList.append(h('li', { class: 'process-row__empty' }, 'No other machines yet.'));
+      return;
+    }
+    for (const node of store.nodes) {
+      const dot = h('span', { class: 'machine-row__dot', 'aria-hidden': 'true' });
+      const row = h(
+        'li',
+        { class: 'machine-row' },
+        dot,
+        h('span', { class: 'machine-row__name' }, node.name),
+        h('span', { class: 'machine-row__url' }, node.url),
+        h('button', { class: 'machine-row__remove', type: 'button', dataset: { removeNode: node.name }, 'aria-label': `Remove ${node.name}` }, '✕')
+      );
+      ui.machinesList.append(row);
+      api(`/remote/${encodeURIComponent(node.name)}/api/status`)
+        .then(() => dot.classList.add('is-online'))
+        .catch(() => {});
+    }
+  }
+
+  async function joinNode() {
+    const url = ui.machineUrl.value.trim();
+    const token = ui.machineToken.value.trim();
+    const name = ui.machineName.value.trim();
+    if (!url) {
+      showToast('Write the machine URL first.', 'error');
+      return;
+    }
+    ui.machineJoin.disabled = true;
+    try {
+      await api('/api/nodes/join', { method: 'POST', local: true, body: { name: name || undefined, url, token } });
+      ui.machineName.value = '';
+      ui.machineUrl.value = '';
+      ui.machineToken.value = '';
+      showToast('Machine added', 'info');
+      await loadNodes();
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      ui.machineJoin.disabled = false;
+    }
+  }
+
+  async function removeNode(name) {
+    try {
+      await api(`/api/nodes/${encodeURIComponent(name)}`, { method: 'DELETE', local: true });
+      showToast(`${name} removed`, 'info');
+      await loadNodes();
+      renderMachines();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
   }
 
   function renderProcesses(processes) {
@@ -4078,6 +4236,19 @@
       if (ui.modelDialog.open) ui.modelDialog.close();
     });
     ui.modelSearch.addEventListener('input', renderModelList);
+    ui.sessionMenuBtn.addEventListener('click', () => {
+      const open = ui.headerMenu.hidden;
+      ui.headerMenu.hidden = !open;
+      ui.sessionMenuBtn.setAttribute('aria-expanded', String(open));
+    });
+    ui.headerMenu.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-session-action]');
+      if (!action) return;
+      const kind = action.dataset.sessionAction;
+      if (kind === 'rename') renameActiveSession();
+      else if (kind === 'archive') archiveActiveSession();
+      else if (kind === 'delete') deleteActiveSession();
+    });
     ui.powerBtn.addEventListener('click', openProcesses);
     ui.processesClose.addEventListener('click', () => ui.processesDialog.close());
     ui.processesRefresh.addEventListener('click', loadProcesses);
@@ -4089,6 +4260,11 @@
       const start = event.target.closest('[data-start-target]');
       if (start) startProcess(start.dataset.startTarget);
     });
+    ui.machinesList.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-remove-node]');
+      if (remove) removeNode(remove.dataset.removeNode);
+    });
+    ui.machineJoin.addEventListener('click', joinNode);
     document.addEventListener('click', (event) => {
       if (!Object.values(store.dock).some(Boolean)) return;
       if (event.target.closest('#session-dock')) return;
@@ -4231,7 +4407,12 @@
       if (event.key === 'Escape') {
         if (ui.newSessionDialog.open) return;
         // Close the topmost layer first: dock popovers, command menu, drawer.
-        if (Object.values(store.dock).some(Boolean)) {
+        if (!ui.headerMenu.hidden) {
+        event.preventDefault();
+        closeSessionMenu();
+        return;
+      }
+      if (Object.values(store.dock).some(Boolean)) {
           event.preventDefault();
           closeDockPopovers();
           return;

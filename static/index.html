@@ -27,12 +27,20 @@
         <span class="badge" id="harness-badge" hidden></span>
         <span class="badge badge--server" id="server-badge" hidden></span>
       </div>
+      <button class="icon-btn" id="session-menu-btn" type="button" aria-label="Session actions" aria-expanded="false" aria-controls="header-menu" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+      </button>
       <button class="icon-btn" id="power-btn" type="button" aria-label="Harness processes">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
       </button>
       <div class="conn" id="connection" data-state="connecting" role="status" aria-live="polite" aria-label="Connection: connecting">
         <span class="conn__dot" aria-hidden="true"></span>
         <span class="conn__label" id="connection-label">Connecting</span>
+      </div>
+      <div class="header-menu" id="header-menu" hidden>
+        <button type="button" data-session-action="rename">Rename</button>
+        <button type="button" data-session-action="archive">Archive</button>
+        <button type="button" class="header-menu__danger" data-session-action="delete">Delete</button>
       </div>
     </header>
 
@@ -313,6 +321,15 @@
         </button>
       </div>
       <p class="processes__hint">Stop the UIs you are not using to free memory. The OpenCode server Unifia talks to stays protected.</p>
+      <div class="processes-section-label">Machines</div>
+      <ul class="machines-list" id="machines-list"></ul>
+      <div class="machines-add" id="machines-add">
+        <input id="machine-name" type="text" placeholder="Name (jp-3)" aria-label="Machine name" autocomplete="off">
+        <input id="machine-url" type="url" placeholder="http://100.x.y.z:3000" aria-label="Machine URL" autocomplete="off">
+        <input id="machine-token" type="password" placeholder="Node token" aria-label="Node token" autocomplete="off">
+        <button class="btn btn--ghost btn--compact" id="machine-join" type="button">Add machine</button>
+      </div>
+      <div class="processes-section-label">Processes</div>
       <div class="processes-start" id="processes-start"></div>
       <ul class="processes-list" id="processes-list"></ul>
       <div class="sheet__actions">

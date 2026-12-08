@@ -95,7 +95,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/status", get(status))
         .route("/projects", get(projects))
         .route("/sessions", get(list_sessions).post(create_session))
-        .route("/sessions/{harness}/{id}", get(session_detail))
+        .route(
+            "/sessions/{harness}/{id}",
+            get(session_detail).patch(update_session).delete(delete_session),
+        )
         .route("/sessions/{harness}/{id}/message", post(send_message))
         .route(
             "/sessions/{harness}/{id}/goal",
@@ -350,6 +353,57 @@ async fn list_sessions(
     sessions.sort_by_key(|s| (!s.running, std::cmp::Reverse(s.updated_at)));
     sessions.truncate(query.limit.unwrap_or(200));
     Ok(Json(json!({ "sessions": sessions })))
+}
+
+#[derive(Deserialize)]
+struct UpdateSessionBody {
+    title: Option<String>,
+    archived: Option<bool>,
+}
+
+async fn update_session(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Json(body): Json<UpdateSessionBody>,
+) -> Result<StatusCode, AppError> {
+    if Harness::parse(&harness) != Some(Harness::Opencode) {
+        return Err(AppError::bad_request(
+            "renaming or archiving is only supported for OpenCode sessions",
+        ));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let mut payload = json!({});
+    if let Some(title) = body.title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty()) {
+        payload["title"] = json!(title);
+    }
+    if let Some(archived) = body.archived {
+        payload["archived"] = json!(archived);
+    }
+    if payload.as_object().map(|object| object.is_empty()).unwrap_or(true) {
+        return Err(AppError::bad_request("nothing to update"));
+    }
+    client.update_session(&id, payload).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_session(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<StatusCode, AppError> {
+    if Harness::parse(&harness) != Some(Harness::Opencode) {
+        return Err(AppError::bad_request(
+            "deleting is only supported for OpenCode sessions",
+        ));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    client.delete_session(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn session_detail(

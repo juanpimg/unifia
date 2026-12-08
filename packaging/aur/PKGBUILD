@@ -1,0 +1,25 @@
+# Maintainer: juanpimg <juanpimg@users.noreply.github.com>
+pkgname=unifia
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Mobile-first web hub for local OpenCode and DeepSeek Harness (dsh) sessions'
+arch=('x86_64' 'aarch64')
+url='https://github.com/juanpimg/unifia'
+license=('MIT')
+depends=()
+makedepends=('cargo' 'rust')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --release --locked
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/unifia "$pkgdir/usr/bin/unifia"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 deploy/unifia.service "$pkgdir/usr/lib/systemd/user/unifia.service"
+}
