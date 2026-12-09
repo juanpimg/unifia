@@ -21,7 +21,8 @@ All notable changes to Unifia are documented here. The format follows
 - Desktop tray icon (`unifia tray`) to open the hub, show the phone QR,
   jump to machines and stop or restart the service.
 - Landing page (`docs/index.html`) and full architecture/API documentation.
-- AUR `PKGBUILD`; release notes are now extracted from this changelog.
+- AUR `PKGBUILD`, a Debian package builder (`packaging/deb/build.sh`) and a
+  Nix flake; release notes are now extracted from this changelog.
 
 ### Changed
 - dsh session logs are scanned in parallel and parsed as a bounded window,

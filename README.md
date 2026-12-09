@@ -28,11 +28,16 @@ uses. For prompts it runs `dsh headless --json` with a runtime-generated
 credential from `~/.dsh/.credentials.yaml` to the child environment. It never
 modifies dsh's own configuration or session files.
 
-## Build
+## Build and install
 
 ```sh
-cargo build --release
+cargo build --release       # binary at target/release/unifia
+cargo install --path .      # or install it into ~/.cargo/bin
 ```
+
+Packaging recipes live in the repo: `packaging/aur/PKGBUILD` (Arch),
+`packaging/deb/build.sh` (Debian/Ubuntu `.deb`) and `flake.nix` (Nix). A
+`Dockerfile` is included too.
 
 The binary is self-contained (`target/release/unifia`); the frontend is embedded.
 
@@ -62,9 +67,10 @@ unifia join http://<master>:3000 --token <master-token>
 The master merges every machine's sessions into **one labelled list** (the
 drawer shows which PC each project and session belongs to) and proxies each
 node's API - including the event stream - over Tailscale, injecting the node
-token server-side. A server picker only chooses where *new* sessions are
-created. See [docs/connect-machines.md](docs/connect-machines.md) for the
-full walkthrough and a ready-to-paste agent prompt.
+token server-side. New sessions are created on the hub you are using; the
+drawer tags every existing session with its machine. See
+[docs/connect-machines.md](docs/connect-machines.md) for the full walkthrough
+and a ready-to-paste agent prompt.
 
 ## Configuration (environment)
 

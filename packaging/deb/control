@@ -1,0 +1,9 @@
+Package: unifia
+Version: 0.2.0
+Section: web
+Priority: optional
+Architecture: amd64
+Maintainer: juanpimg <juanpimg@users.noreply.github.com>
+Description: Unified local web hub for OpenCode and dsh sessions
+ Mobile-first web UI that unifies local OpenCode and DeepSeek Harness
+ (dsh) sessions across machines, served over LAN or Tailscale.
