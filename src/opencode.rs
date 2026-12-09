@@ -1082,8 +1082,12 @@ fn normalize_event(v: &Value) -> Vec<HubEvent> {
         "session.step.ended" => HubEvent::Usage {
             harness,
             session_id: session_id.to_string(),
+            input_tokens: data["tokens"]["input"].as_u64().unwrap_or(0),
             output_tokens: data["tokens"]["output"].as_u64().unwrap_or(0),
             reasoning_tokens: data["tokens"]["reasoning"].as_u64().unwrap_or(0),
+            cache_read_tokens: data["tokens"]["cache"]["read"].as_u64().unwrap_or(0),
+            cache_write_tokens: data["tokens"]["cache"]["write"].as_u64().unwrap_or(0),
+            cost: data["cost"].as_f64().unwrap_or(0.0),
         },
         "session.execution.started" => HubEvent::SessionStatus {
             harness,
@@ -1273,6 +1277,28 @@ mod tests {
         let value = serde_json::to_value(&normalize_event(&permission)[0]).unwrap();
         assert_eq!(value["type"], "permission.asked");
         assert_eq!(value["requestId"], "per_1");
+    }
+
+    #[test]
+    fn normalizes_step_usage_with_cache_and_cost() {
+        // Same shape the OpenCode message records carry: tokens + cost.
+        let ended = json!({
+            "type": "session.step.ended",
+            "data": {
+                "sessionID": "ses_1",
+                "tokens": {"input": 135, "output": 93, "reasoning": 57,
+                           "cache": {"read": 524160, "write": 12}},
+                "cost": 0.0125
+            }
+        });
+        let value = serde_json::to_value(&normalize_event(&ended)[0]).unwrap();
+        assert_eq!(value["type"], "usage");
+        assert_eq!(value["inputTokens"], 135);
+        assert_eq!(value["outputTokens"], 93);
+        assert_eq!(value["reasoningTokens"], 57);
+        assert_eq!(value["cacheReadTokens"], 524160);
+        assert_eq!(value["cacheWriteTokens"], 12);
+        assert_eq!(value["cost"], 0.0125);
     }
 
     #[test]

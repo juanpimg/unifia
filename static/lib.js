@@ -71,6 +71,31 @@
     return text.length > max ? `${text.slice(0, max - 1)}…` : text;
   }
 
+  function formatTokens(value) {
+    const n = Math.max(0, Number(value) || 0);
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+    if (n >= 1000) return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k`;
+    return String(Math.round(n));
+  }
+
+  /// Summarise the last usage step against the model's context window.
+  function contextSummary(usage, limit) {
+    if (!usage) return null;
+    const prompt = Math.max(0, usage.prompt || 0);
+    const generated = Math.max(0, (usage.output || 0) + (usage.reasoning || 0));
+    const used = prompt + generated;
+    const max = Number(limit) > 0 ? Number(limit) : 0;
+    return {
+      used,
+      prompt,
+      generated,
+      max,
+      percent: max ? Math.min(100, Math.round((used / max) * 100)) : 0,
+      remaining: max ? Math.max(0, max - used) : null,
+      cost: usage.cost || 0,
+    };
+  }
+
   function toolSummary(part) {
     const input = part && part.input;
     if (input === null || input === undefined) return '';
@@ -96,5 +121,7 @@
     pretty,
     truncate,
     toolSummary,
+    formatTokens,
+    contextSummary,
   };
 });

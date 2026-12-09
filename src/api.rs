@@ -1268,6 +1268,7 @@ fn selection(provider: &Value, model: &Value) -> Option<ModelSelection> {
         name: None,
         effort: None,
         efforts: Vec::new(),
+        context_limit: None,
     })
 }
 
@@ -1301,6 +1302,7 @@ async fn list_models(
                         .unwrap_or("model")
                         .to_string(),
                     provider_name: None,
+                    context_limit: m["limit"]["context"].as_u64(),
                     efforts: m["variants"]
                         .as_array()
                         .map(|variants| {
@@ -1327,6 +1329,7 @@ async fn list_models(
                 name: option.map(|m| m.name.clone()),
                 effort: current["variant"].as_str().map(str::to_string),
                 efforts: option.map(|m| m.efforts.clone()).unwrap_or_default(),
+                context_limit: option.and_then(|m| m.context_limit),
             })
         };
         let catalog = ModelCatalog {
@@ -1345,6 +1348,10 @@ async fn list_models(
                         .map(|m| m.name.clone()),
                     effort: None,
                     efforts: Vec::new(),
+                    context_limit: models
+                        .iter()
+                        .find(|m| m.id == model_id && m.provider == provider)
+                        .and_then(|m| m.context_limit),
                 })
             },
             models,
@@ -1361,6 +1368,7 @@ async fn list_models(
         name: None,
         effort: m["reasoningEffort"].as_str().map(str::to_string),
         efforts: Vec::new(),
+        context_limit: None,
     });
     let mut catalog = ModelCatalog {
         current,
@@ -1380,6 +1388,7 @@ async fn list_models(
                     let provider_name = group["name"].as_str().map(str::to_string);
                     for model in group["models"].as_array().into_iter().flatten() {
                         catalog.models.push(ModelOption {
+                            context_limit: None,
                             id: model["id"].as_str().unwrap_or_default().to_string(),
                             provider: provider.clone(),
                             name: model["name"].as_str().unwrap_or_default().to_string(),

@@ -35,6 +35,8 @@
     pretty,
     truncate,
     toolSummary,
+    formatTokens,
+    contextSummary,
   } = window.UnifiaLib;
 
   const { detectLang, translate } = window.UnifiaI18n;
@@ -75,6 +77,8 @@
     aborting: false,
     creatingNew: false,
     permission: null,
+    /// sessionKey -> last known token usage
+    usage: {},
     attachments: [],
     mentions: { agents: [], skills: [] },
     selectedMentions: { agents: [], skills: [] },
@@ -242,6 +246,12 @@
     ui.targetNew = document.getElementById('target-new');
     ui.workingRow = document.getElementById('working-row');
     ui.workingRate = document.getElementById('working-rate');
+    ui.contextToggle = document.getElementById('context-toggle');
+    ui.contextLabel = document.getElementById('context-label');
+    ui.contextPopover = document.getElementById('context-popover');
+    ui.contextBar = document.getElementById('context-bar');
+    ui.contextPercent = document.getElementById('context-percent');
+    ui.contextStats = document.getElementById('context-stats');
     ui.composerForm = document.getElementById('composer-form');
     ui.composerInput = document.getElementById('composer-input');
     ui.attachBtn = document.getElementById('attach-btn');
@@ -1416,9 +1426,11 @@
     renderWorkingRate();
   }
 
-  function noteUsage(outputTokens, reasoningTokens) {
+  function noteUsage(event) {
+    const outputTokens = event.outputTokens || 0;
+    const reasoningTokens = event.reasoningTokens || 0;
     const deltas = store.rate.deltas;
-    const tokens = (outputTokens || 0) + (reasoningTokens || 0);
+    const tokens = outputTokens + reasoningTokens;
     if (tokens > 0 && deltas.length > 1) {
       const span = Math.max(0.2, (deltas[deltas.length - 1].t - deltas[0].t) / 1000);
       store.rate.value = tokens / span;
@@ -1426,6 +1438,56 @@
     }
     store.rate.deltas = [];
     renderWorkingRate();
+    // Context accounting per session: the prompt of the last step is the
+    // context in use, and it survives opening another session and coming back.
+    const key = `${event.server || 'local'}|${event.harness || ''}:${event.sessionId || ''}`;
+    const usage = store.usage[key] || { prompt: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+    const prompt = (event.inputTokens || 0) + (event.cacheReadTokens || 0) + (event.cacheWriteTokens || 0);
+    usage.prompt = Math.max(usage.prompt, prompt);
+    usage.cacheRead = Math.max(usage.cacheRead, event.cacheReadTokens || 0);
+    usage.cacheWrite = Math.max(usage.cacheWrite, event.cacheWriteTokens || 0);
+    usage.output += outputTokens;
+    usage.reasoning += reasoningTokens;
+    usage.cost += event.cost || 0;
+    store.usage[key] = usage;
+    if (store.active && key === sessionKey(store.active)) renderDock();
+  }
+
+  function activeUsage() {
+    return store.active ? store.usage[sessionKey(store.active)] : null;
+  }
+
+  function renderContext() {
+    const usage = activeUsage();
+    const summary = contextSummary(usage, store.models.current && store.models.current.context_limit);
+    if (!summary) {
+      ui.contextStats.replaceChildren();
+      ui.contextPercent.textContent = '';
+      ui.contextBar.style.width = '0';
+      return;
+    }
+    ui.contextLabel.textContent = summary.max
+      ? `${100 - summary.percent}%`
+      : formatTokens(summary.used);
+    ui.contextBar.style.width = `${summary.percent}%`;
+    ui.contextBar.classList.toggle('is-warn', summary.percent >= 70 && summary.percent < 90);
+    ui.contextBar.classList.toggle('is-hot', summary.percent >= 90);
+    ui.contextPercent.textContent = summary.max
+      ? `${summary.percent}% · ${formatTokens(summary.used)} / ${formatTokens(summary.max)}`
+      : `${formatTokens(summary.used)} tokens`;
+    const rows = [
+      [t('context.used'), formatTokens(summary.used)],
+      [t('context.remaining'), summary.remaining === null ? t('context.unknown') : formatTokens(summary.remaining)],
+      [t('context.prompt'), formatTokens(summary.prompt)],
+      [t('context.cache'), `${formatTokens(usage.cacheRead)} / ${formatTokens(usage.cacheWrite)}`],
+      [t('context.generated'), `${formatTokens(usage.output)} (+${formatTokens(usage.reasoning)})`],
+    ];
+    if (summary.cost > 0) rows.push([t('context.cost'), `$${summary.cost.toFixed(4)}`]);
+    ui.contextStats.replaceChildren(
+      ...rows.map(([label, value]) =>
+        h('div', { class: 'context-stat' }, h('dt', null, label), h('dd', null, value))
+      )
+    );
   }
 
   function resetRate() {
@@ -2464,7 +2526,7 @@
   }
 
   function emptyDock() {
-    return { goal: false, subagents: false, effort: false, todos: false };
+    return { goal: false, subagents: false, effort: false, todos: false, context: false };
   }
 
   function toggleDock(name) {
@@ -2513,6 +2575,12 @@
     ui.effortPopover.hidden = !store.dock.effort;
     ui.effortToggle.setAttribute('aria-expanded', String(store.dock.effort));
     renderEffortList();
+    const usage = activeUsage();
+    ui.contextToggle.hidden = !usage;
+    if (!usage) store.dock.context = false;
+    ui.contextPopover.hidden = !store.dock.context;
+    ui.contextToggle.setAttribute('aria-expanded', String(store.dock.context));
+    renderContext();
     renderGoalContent();
     renderSubagents();
   }
@@ -3967,7 +4035,7 @@
         handlePermissionAsked(event);
         break;
       case 'usage':
-        if (isActiveEvent(event)) noteUsage(event.outputTokens, event.reasoningTokens);
+        noteUsage(event);
         break;
       case 'form.asked':
         if (isActiveEvent(event) && event.form && !store.forms.some((form) => form.id === event.form.id)) {
@@ -4425,6 +4493,7 @@
     ui.subagentsClose.addEventListener('click', () => toggleDock('subagents'));
     ui.modelToggle.addEventListener('click', openModelDialog);
     ui.effortToggle.addEventListener('click', () => toggleDock('effort'));
+    ui.contextToggle.addEventListener('click', () => toggleDock('context'));
     ui.todosToggle.addEventListener('click', () => toggleDock('todos'));
     ui.notifyToggle.addEventListener('click', toggleNotifications);
     ui.formSubmit.addEventListener('click', submitForm);

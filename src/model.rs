@@ -123,6 +123,9 @@ pub struct ModelOption {
     pub provider_name: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
+    /// Context window of the model, in tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_limit: Option<u64>,
 }
 
 /// The model a session is currently using.
@@ -137,6 +140,9 @@ pub struct ModelSelection {
     /// Reasoning efforts this model accepts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
+    /// Context window of the model, in tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_limit: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -328,8 +334,13 @@ pub enum HubEvent {
     Usage {
         harness: String,
         session_id: String,
+        input_tokens: u64,
         output_tokens: u64,
         reasoning_tokens: u64,
+        cache_read_tokens: u64,
+        cache_write_tokens: u64,
+        /// Cost reported by the harness for this step, when it knows one.
+        cost: f64,
     },
     /// A joined node reported activity; the UI should refresh its sessions.
     #[serde(rename = "node.changed", rename_all = "camelCase")]

@@ -3558,3 +3558,58 @@ body.drawer-open .drawer {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+
+/* Context usage panel */
+.context-meter {
+  height: 8px;
+  margin: 4px 0 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.context-meter__bar {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ok);
+  transition: width 200ms ease;
+}
+
+.context-meter__bar.is-warn {
+  background: var(--warn);
+}
+
+.context-meter__bar.is-hot {
+  background: var(--danger);
+}
+
+.context-percent {
+  margin-bottom: 8px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.context-stats {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+
+.context-stat {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.context-stat dt {
+  color: var(--faint);
+}
+
+.context-stat dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  text-align: right;
+}

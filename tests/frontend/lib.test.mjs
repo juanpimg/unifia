@@ -74,3 +74,28 @@ test('toolDomKey is stable for the same pair', () => {
   assert.equal(lib.toolDomKey('m1', 'c1'), lib.toolDomKey('m1', 'c1'));
   assert.notEqual(lib.toolDomKey('m1', 'c1'), lib.toolDomKey('m1', 'c2'));
 });
+
+test('formatTokens compacts big numbers', () => {
+  assert.equal(lib.formatTokens(0), '0');
+  assert.equal(lib.formatTokens(999), '999');
+  assert.equal(lib.formatTokens(1234), '1.2k');
+  assert.equal(lib.formatTokens(12345), '12k');
+  assert.equal(lib.formatTokens(1_048_576), '1.0M');
+  assert.equal(lib.formatTokens(-5), '0');
+});
+
+test('contextSummary measures the window and clamps it', () => {
+  assert.equal(lib.contextSummary(null, 1000), null);
+  const usage = { prompt: 800, output: 100, reasoning: 50, cost: 0.25 };
+  const half = lib.contextSummary(usage, 1000);
+  assert.equal(half.used, 950);
+  assert.equal(half.percent, 95);
+  assert.equal(half.remaining, 50);
+  assert.equal(half.cost, 0.25);
+  const over = lib.contextSummary({ prompt: 2000 }, 1000);
+  assert.equal(over.percent, 100);
+  assert.equal(over.remaining, 0);
+  const noLimit = lib.contextSummary(usage, null);
+  assert.equal(noLimit.percent, 0);
+  assert.equal(noLimit.remaining, null);
+});
