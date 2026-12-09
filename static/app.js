@@ -403,6 +403,7 @@
       store.notifications = localStorage.getItem('unifia.notifications') === '1';
     } catch {}
     bindEvents();
+    initGestures();
     ensureTarget();
     populateTargetSelects();
     renderHeader();
@@ -652,6 +653,102 @@
     ui.app.inert = false;
     ui.menuBtn.setAttribute('aria-expanded', 'false');
     if (restoreFocus) ui.menuBtn.focus({ preventScroll: true });
+  }
+
+  // ---- Touch gestures ----
+
+  function initGestures() {
+    pullToRefresh(ui.sessionList, () => loadSessions());
+    pullToRefresh(ui.messages, () => loadActiveDetail({ quiet: false }));
+    edgeSwipe();
+  }
+
+  function pullToRefresh(element, action) {
+    const threshold = 64;
+    const indicator = h('div', { class: 'pull-indicator', 'aria-hidden': 'true', hidden: true }, 'Pull to refresh');
+    document.body.append(indicator);
+    let startY = null;
+    let distance = 0;
+    let busy = false;
+    const reset = () => {
+      indicator.hidden = true;
+      indicator.classList.remove('is-ready');
+      indicator.style.transform = '';
+    };
+    element.addEventListener('touchstart', (event) => {
+      if (busy || event.touches.length !== 1 || element.scrollTop > 0) {
+        startY = null;
+        return;
+      }
+      startY = event.touches[0].clientY;
+      distance = 0;
+    }, { passive: true });
+    element.addEventListener('touchmove', (event) => {
+      if (startY === null || event.touches.length !== 1) return;
+      const dy = event.touches[0].clientY - startY;
+      if (dy <= 0) {
+        distance = 0;
+        reset();
+        return;
+      }
+      distance = Math.min(dy * 0.5, 96);
+      indicator.hidden = false;
+      indicator.textContent = distance >= threshold ? 'Release to refresh' : 'Pull to refresh';
+      indicator.classList.toggle('is-ready', distance >= threshold);
+      indicator.style.transform = `translateX(-50%) translateY(${distance}px)`;
+    }, { passive: true });
+    element.addEventListener('touchend', async () => {
+      if (startY === null) return;
+      startY = null;
+      if (distance < threshold) {
+        distance = 0;
+        reset();
+        return;
+      }
+      distance = 0;
+      busy = true;
+      indicator.hidden = false;
+      indicator.classList.remove('is-ready');
+      indicator.classList.add('is-spinning');
+      indicator.textContent = 'Refreshing…';
+      indicator.style.transform = '';
+      try {
+        await action();
+      } finally {
+        busy = false;
+        indicator.classList.remove('is-spinning');
+        reset();
+      }
+    }, { passive: true });
+  }
+
+  function edgeSwipe() {
+    let start = null;
+    const blocked = () => Boolean(document.querySelector('[role="dialog"]:not([hidden]), dialog[open]'));
+    document.addEventListener('touchstart', (event) => {
+      if (event.touches.length !== 1 || blocked()) {
+        start = null;
+        return;
+      }
+      const touch = event.touches[0];
+      const open = document.body.classList.contains('drawer-open');
+      if (!open && touch.clientX > 28) {
+        start = null;
+        return;
+      }
+      start = { x: touch.clientX, y: touch.clientY, open };
+    }, { passive: true });
+    document.addEventListener('touchend', (event) => {
+      if (!start) return;
+      const touch = event.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = Math.abs(touch.clientY - start.y);
+      const wasOpen = start.open;
+      start = null;
+      if (dy > 60 || Math.abs(dx) < 60) return;
+      if (!wasOpen && dx > 0) openDrawer();
+      else if (wasOpen && dx < 0) closeDrawer();
+    }, { passive: true });
   }
 
   function renderDrawer() {

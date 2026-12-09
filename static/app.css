@@ -3460,3 +3460,52 @@ body.drawer-open .drawer {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Touch gestures */
+#messages,
+#session-list {
+  overscroll-behavior-y: contain;
+}
+
+.pull-indicator {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  z-index: 95;
+  padding: 6px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transform: translateX(-50%);
+  transition: transform 120ms ease, color 120ms ease;
+  pointer-events: none;
+}
+
+.pull-indicator.is-ready,
+.pull-indicator.is-spinning {
+  color: var(--text);
+}
+
+.pull-indicator.is-spinning::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

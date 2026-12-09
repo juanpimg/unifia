@@ -1541,3 +1541,121 @@ async fn icon() -> impl IntoResponse {
 pub fn anyhow_error(message: impl Into<String>) -> anyhow::Error {
     anyhow!(message.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn tool_message(name: &str, input: Option<Value>, output: Option<&str>) -> Message {
+        Message {
+            id: "m-1".to_string(),
+            role: "assistant".to_string(),
+            created_at: 0,
+            parts: vec![Part::Tool {
+                call_id: "call-1".to_string(),
+                name: name.to_string(),
+                status: "completed".to_string(),
+                input,
+                output: output.map(str::to_string),
+                metadata: None,
+                files: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn splits_slash_commands() {
+        assert_eq!(
+            parse_command("/model glm-5"),
+            Some(("model".to_string(), "glm-5".to_string()))
+        );
+        assert_eq!(
+            parse_command("/todo   buy milk  "),
+            Some(("todo".to_string(), "buy milk".to_string()))
+        );
+        assert_eq!(parse_command("/compact"), Some(("compact".to_string(), String::new())));
+        assert_eq!(parse_command("/"), None);
+        assert_eq!(parse_command("hello /model"), None);
+    }
+
+    #[test]
+    fn accepts_text_like_mime_types_only() {
+        assert!(is_text_mime("text/plain"));
+        assert!(is_text_mime("application/json"));
+        assert!(is_text_mime("application/x-yaml"));
+        assert!(!is_text_mime("image/png"));
+        assert!(!is_text_mime("application/pdf"));
+    }
+
+    #[test]
+    fn validates_attachments_before_sending_them() {
+        let file = Attachment {
+            name: None,
+            mime: "text/markdown".to_string(),
+            data: "aGVsbG8=".to_string(),
+        };
+        let Ok(files) = attachment_files(&[], &[file]) else {
+            panic!("a small text attachment should be accepted");
+        };
+        assert_eq!(files[0]["name"], "file-1");
+        assert_eq!(files[0]["uri"], "data:text/markdown;base64,aGVsbG8=");
+
+        let unsupported = Attachment {
+            name: Some("x".to_string()),
+            mime: "application/pdf".to_string(),
+            data: "aGVsbG8=".to_string(),
+        };
+        assert!(attachment_files(&[], &[unsupported]).is_err());
+
+        let empty = Attachment {
+            name: None,
+            mime: "text/plain".to_string(),
+            data: String::new(),
+        };
+        assert!(attachment_files(&[], &[empty]).is_err());
+
+        let not_an_image = Attachment {
+            name: None,
+            mime: "text/plain".to_string(),
+            data: "aGVsbG8=".to_string(),
+        };
+        assert!(attachment_files(&[not_an_image], &[]).is_err());
+    }
+
+    #[test]
+    fn folds_the_latest_todo_list_from_tool_parts() {
+        let messages = vec![
+            tool_message(
+                "todo_write",
+                Some(json!({"todos": [{"content": "first", "status": "pending"}]})),
+                None,
+            ),
+            tool_message("bash", Some(json!({"command": "ls"})), None),
+            tool_message(
+                "todoread",
+                None,
+                Some(r#"[{"text": "second", "status": "completed"}]"#),
+            ),
+        ];
+        let todos = todos_from_messages(&messages);
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0].content, "second");
+        assert_eq!(todos[0].status, "completed");
+    }
+
+    #[test]
+    fn normalizes_the_opencode_goal_shape() {
+        let goal = normalize_opencode_goal(Some(json!({
+            "id": "g-1", "status": "paused", "objective": "Ship it",
+            "maxRounds": 12, "rounds": 3, "updatedAt": 99
+        })))
+        .unwrap();
+        assert_eq!(goal["phase"], "paused");
+        assert_eq!(goal["activation"], "disarmed");
+        assert_eq!(goal["maxGoalRounds"], 12);
+        assert_eq!(goal["roundsStarted"], 3);
+        assert_eq!(goal["objective"], "Ship it");
+        assert!(normalize_opencode_goal(None).is_none());
+    }
+}
