@@ -42,6 +42,10 @@ All notable changes to Unifia are documented here. The format follows
   Nix flake; release notes are now extracted from this changelog.
 
 ### Changed
+- The dsh scan index is persisted to `$XDG_STATE_HOME/unifia/dsh-index.json`
+  (at most once a minute) and reloaded at startup: the first session listing
+  after a restart drops from 820 to 229 ms. Full-text search fetches the newest
+  sessions concurrently: 359 to 101 ms warm.
 - Smaller binary (8.8 MB: panic=abort plus only the tokio features in use)
   and lower post-burst memory (MALLOC_ARENA_MAX=2 in the unit: 59 -> 51 MB on
   the running service, 41 MB on an isolated instance).

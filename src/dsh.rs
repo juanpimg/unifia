@@ -13,6 +13,7 @@ use crate::model::{
     GoalState, HubEvent, Message, Part, SessionDetail, SessionSummary, SubagentInfo, TodoItem,
 };
 use anyhow::{Context, Result, anyhow};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -20,7 +21,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex as AsyncMutex;
@@ -53,6 +54,93 @@ const MODEL_PATCH: &str = r#"- id: llm-pi-ai
     reasoningEffort: max
 "#;
 
+/// Path of the persisted scan cache (`$XDG_STATE_HOME/unifia/dsh-index.json`).
+fn cache_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
+        })?;
+    Some(base.join("unifia/dsh-index.json"))
+}
+
+/// One cached session as stored on disk (`harness` is always dsh).
+#[derive(Serialize, Deserialize)]
+struct DiskEntry {
+    path: PathBuf,
+    mtime_ms: u64,
+    size: u64,
+    id: String,
+    project: String,
+    title: String,
+    created_at: i64,
+    updated_at: i64,
+    draft: bool,
+    depth: i64,
+    parent: Option<String>,
+}
+
+fn load_cache(path: &Path) -> HashMap<PathBuf, CachedSummary> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return HashMap::new();
+    };
+    let Ok(entries) = serde_json::from_slice::<Vec<DiskEntry>>(&bytes) else {
+        return HashMap::new();
+    };
+    entries
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.path,
+                CachedSummary {
+                    mtime: UNIX_EPOCH + Duration::from_millis(entry.mtime_ms),
+                    size: entry.size,
+                    summary: SessionSummary {
+                        id: entry.id,
+                        harness: "dsh",
+                        project: entry.project,
+                        title: entry.title,
+                        created_at: entry.created_at,
+                        updated_at: entry.updated_at,
+                        running: false,
+                        draft: entry.draft,
+                    },
+                    depth: entry.depth,
+                    parent: entry.parent,
+                },
+            )
+        })
+        .collect()
+}
+
+fn save_cache(path: &Path, cache: &HashMap<PathBuf, CachedSummary>) -> Result<()> {
+    let entries: Vec<DiskEntry> = cache
+        .iter()
+        .map(|(path, cached)| DiskEntry {
+            path: path.clone(),
+            mtime_ms: cached
+                .mtime
+                .duration_since(UNIX_EPOCH)
+                .map(|age| age.as_millis() as u64)
+                .unwrap_or(0),
+            size: cached.size,
+            id: cached.summary.id.clone(),
+            project: cached.summary.project.clone(),
+            title: cached.summary.title.clone(),
+            created_at: cached.summary.created_at,
+            updated_at: cached.summary.updated_at,
+            draft: cached.summary.draft,
+            depth: cached.depth,
+            parent: cached.parent.clone(),
+        })
+        .collect();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, serde_json::to_vec(&entries)?)?;
+    Ok(())
+}
+
 #[derive(Clone)]
 struct CachedSummary {
     mtime: SystemTime,
@@ -73,14 +161,47 @@ pub struct DshReader {
     home: PathBuf,
     cache: Mutex<HashMap<PathBuf, CachedSummary>>,
     index: Mutex<HashMap<String, PathBuf>>,
+    /// On-disk copy of the scan cache, so a restart does not rescan every log.
+    cache_path: Option<PathBuf>,
+    last_save: Mutex<Option<std::time::Instant>>,
 }
 
 impl DshReader {
     pub fn new(home: PathBuf) -> Self {
+        let cache_path = cache_path();
+        let cache = cache_path.as_deref().map(load_cache).unwrap_or_default();
         Self {
             home,
-            cache: Mutex::new(HashMap::new()),
+            cache: Mutex::new(cache),
             index: Mutex::new(HashMap::new()),
+            cache_path,
+            last_save: Mutex::new(None),
+        }
+    }
+
+    /// Write the scan cache to disk at most once a minute.
+    fn persist_cache(&self) {
+        let Some(path) = self.cache_path.clone() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        {
+            let mut last = self
+                .last_save
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if last.is_some_and(|at| now.duration_since(at) < Duration::from_secs(60)) {
+                return;
+            }
+            *last = Some(now);
+        }
+        let snapshot = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone();
+        if let Err(err) = save_cache(&path, &snapshot) {
+            tracing::warn!("could not persist the dsh index: {err:#}");
         }
     }
 
@@ -157,6 +278,7 @@ impl DshReader {
                 out.push(summary);
             }
         }
+        self.persist_cache();
         out.sort_by_key(|s| (!s.running, std::cmp::Reverse(s.updated_at)));
         Ok(out)
     }
@@ -1173,6 +1295,45 @@ mod tests {
         let compressed = zstd::stream::encode_all(text.as_bytes(), 3).unwrap();
         std::fs::write(&path, compressed).unwrap();
         path
+    }
+
+    #[test]
+    fn persists_and_reloads_the_scan_cache() {
+        let path =
+            std::env::temp_dir().join(format!("unifia-dsh-cache-{}.json", std::process::id()));
+        let mut cache = HashMap::new();
+        cache.insert(
+            PathBuf::from("/tmp/session-1"),
+            CachedSummary {
+                mtime: UNIX_EPOCH + Duration::from_millis(1234),
+                size: 99,
+                summary: SessionSummary {
+                    id: "s-1".to_string(),
+                    harness: "dsh",
+                    project: "/tmp".to_string(),
+                    title: "hola".to_string(),
+                    created_at: 1,
+                    updated_at: 2,
+                    running: false,
+                    draft: false,
+                },
+                depth: 1,
+                parent: Some("s-parent".to_string()),
+            },
+        );
+        save_cache(&path, &cache).unwrap();
+        let loaded = load_cache(&path);
+        let entry = &loaded[&PathBuf::from("/tmp/session-1")];
+        assert_eq!(entry.summary.id, "s-1");
+        assert_eq!(entry.size, 99);
+        assert_eq!(entry.depth, 1);
+        assert_eq!(entry.parent.as_deref(), Some("s-parent"));
+        assert_eq!(entry.mtime, UNIX_EPOCH + Duration::from_millis(1234));
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            load_cache(&path).is_empty(),
+            "a missing file is an empty cache"
+        );
     }
 
     #[test]

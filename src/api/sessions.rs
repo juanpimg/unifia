@@ -286,16 +286,28 @@ pub(super) async fn search_sessions(
     if let Some(client) = state.opencode.as_ref() {
         let mut sessions = client.list_sessions().await.unwrap_or_default();
         sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-        for session in sessions.into_iter().take(25) {
+        // The sessions are independent: fetch them concurrently and keep the
+        // newest-first order afterwards.
+        let mut fetched: Vec<_> =
+            futures::stream::iter(sessions.into_iter().take(25).map(|session| {
+                let client = client.clone();
+                async move {
+                    let messages = client
+                        .session_messages_window(&session.id, &session.project, 50, None)
+                        .await
+                        .map(|(messages, _)| messages)
+                        .unwrap_or_default();
+                    (session, messages)
+                }
+            }))
+            .buffer_unordered(8)
+            .collect()
+            .await;
+        fetched.sort_by_key(|(session, _)| std::cmp::Reverse(session.updated_at));
+        for (session, messages) in fetched {
             if results.len() >= limit {
                 break;
             }
-            let Ok((messages, _)) = client
-                .session_messages_window(&session.id, &session.project, 50, None)
-                .await
-            else {
-                continue;
-            };
             for message in messages {
                 if results.len() >= limit {
                     break;
