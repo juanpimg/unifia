@@ -35,6 +35,7 @@
   --radius-pill: 999px;
   --app-max: 880px;
   --bar-bg: rgba(21, 21, 21, 0.82);
+  --code-bg: #090b0f;
   --hover: rgba(255, 255, 255, 0.035);
   --selection: rgba(255, 255, 255, 0.2);
   --scrollbar: rgba(255, 255, 255, 0.18);
@@ -83,6 +84,7 @@
   --danger-soft: rgba(166, 43, 51, 0.08);
   --shadow: 0 14px 40px rgba(0, 0, 0, 0.12);
   --bar-bg: rgba(253, 253, 252, 0.86);
+  --code-bg: #f4f4f0;
   --hover: rgba(0, 0, 0, 0.04);
   --selection: rgba(0, 0, 0, 0.18);
   --scrollbar: rgba(0, 0, 0, 0.22);
@@ -762,7 +764,7 @@ svg {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #090b0f;
+  background: var(--code-bg);
 }
 
 .code-block__head {
