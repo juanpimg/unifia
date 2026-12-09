@@ -111,6 +111,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/sessions/{harness}/{id}/subagents", get(subagents))
         .route("/sessions/{harness}/{id}/diff", get(session_diff))
+        .route(
+            "/sessions/{harness}/{id}/worktrees",
+            get(list_worktrees)
+                .post(create_worktree)
+                .delete(remove_worktree),
+        )
         .route("/sessions/{harness}/{id}/commands", get(commands))
         .route("/sessions/{harness}/{id}/mentions", get(mentions))
         .route("/sessions/{harness}/{id}/forms", get(forms))
@@ -454,6 +460,114 @@ async fn delete_session(
         .as_ref()
         .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
     client.delete_session(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Resolve the OpenCode project id for a session directory (the deepest
+/// canonical path that contains it).
+async fn project_id_for(client: &OpenCodeClient, directory: &str) -> Result<String, AppError> {
+    let projects = client.projects().await?;
+    let mut best: Option<(usize, String)> = None;
+    for project in projects {
+        let canonical = project["canonical"].as_str().unwrap_or_default();
+        if canonical.is_empty() {
+            continue;
+        }
+        let inside = directory == canonical || directory.starts_with(&format!("{canonical}/"));
+        if inside
+            && best
+                .as_ref()
+                .map(|(len, _)| canonical.len() > *len)
+                .unwrap_or(true)
+        {
+            best = Some((
+                canonical.len(),
+                project["id"].as_str().unwrap_or_default().to_string(),
+            ));
+        }
+    }
+    best.map(|(_, id)| id)
+        .ok_or_else(|| AppError::not_found("no OpenCode project for this session directory"))
+}
+
+async fn worktree_project(
+    state: &AppState,
+    harness: &str,
+    id: &str,
+) -> Result<(Arc<OpenCodeClient>, String), AppError> {
+    if Harness::parse(harness) != Some(Harness::Opencode) {
+        return Err(AppError::bad_request(
+            "worktrees are only available for OpenCode sessions",
+        ));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let session = client.session(id).await?;
+    let project = project_id_for(client, &session.project).await?;
+    Ok((client.clone(), project))
+}
+
+async fn list_worktrees(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    let (client, project) = worktree_project(&state, &harness, &id).await?;
+    let worktrees = client.worktrees(&project).await?;
+    Ok(Json(json!({ "project": project, "worktrees": worktrees })))
+}
+
+#[derive(Deserialize)]
+struct WorktreeCreateBody {
+    name: Option<String>,
+    branch: Option<String>,
+    directory: Option<String>,
+}
+
+async fn create_worktree(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Json(body): Json<WorktreeCreateBody>,
+) -> Result<Json<Value>, AppError> {
+    let (client, project) = worktree_project(&state, &harness, &id).await?;
+    let mut payload = json!({ "projectID": project });
+    for (key, value) in [
+        ("name", body.name),
+        ("branch", body.branch),
+        ("directory", body.directory),
+    ] {
+        if let Some(value) = value
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            payload[key] = json!(value);
+        }
+    }
+    let info = client.create_worktree(payload).await?;
+    Ok(Json(info))
+}
+
+#[derive(Deserialize)]
+struct WorktreeRemoveBody {
+    directory: String,
+    #[serde(default)]
+    force: bool,
+}
+
+async fn remove_worktree(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Json(body): Json<WorktreeRemoveBody>,
+) -> Result<StatusCode, AppError> {
+    let (client, project) = worktree_project(&state, &harness, &id).await?;
+    client
+        .remove_worktree(json!({
+            "projectID": project,
+            "directory": body.directory,
+            "force": body.force,
+        }))
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

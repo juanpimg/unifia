@@ -445,6 +445,38 @@ impl OpenCodeClient {
         Ok(out)
     }
 
+    /// Projects known to OpenCode: {id, canonical, vcs, …}.
+    pub async fn projects(&self) -> Result<Vec<Value>> {
+        let v = self
+            .request(reqwest::Method::GET, "/api/project", None, None)
+            .await?;
+        Ok(v.as_array().cloned().unwrap_or_default())
+    }
+
+    /// Git worktrees of a project (the main directory is always listed).
+    pub async fn worktrees(&self, project_id: &str) -> Result<Vec<Value>> {
+        let v = self
+            .request(
+                reqwest::Method::GET,
+                &format!("/api/worktree?projectID={}", encode_component(project_id)),
+                None,
+                None,
+            )
+            .await?;
+        Ok(v.as_array().cloned().unwrap_or_default())
+    }
+
+    pub async fn create_worktree(&self, body: Value) -> Result<Value> {
+        self.request(reqwest::Method::POST, "/api/worktree", None, Some(body))
+            .await
+    }
+
+    pub async fn remove_worktree(&self, body: Value) -> Result<()> {
+        self.request(reqwest::Method::DELETE, "/api/worktree", None, Some(body))
+            .await?;
+        Ok(())
+    }
+
     /// MCP servers configured for a directory, with their status.
     pub async fn mcp_servers(&self, directory: Option<&str>) -> Result<Vec<Value>> {
         let path = match directory {

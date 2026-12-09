@@ -89,6 +89,7 @@
     server: 'local',
     chatSearch: { matches: [], index: 0 },
     diff: { mode: 'turn', files: [], loading: false, error: null },
+    worktrees: { items: [], loading: false, error: null },
     /// name -> { online, at }: short-lived, refreshed on demand or by push.
     nodeStatus: {},
     nodes: [],
@@ -284,6 +285,11 @@
     ui.diffClose = document.getElementById('diff-close');
     ui.diffModes = document.getElementById('diff-modes');
     ui.diffBody = document.getElementById('diff-body');
+    ui.worktreeDialog = document.getElementById('worktree-dialog');
+    ui.worktreeClose = document.getElementById('worktree-close');
+    ui.worktreeList = document.getElementById('worktree-list');
+    ui.worktreeName = document.getElementById('worktree-name');
+    ui.worktreeCreate = document.getElementById('worktree-create');
     ui.serverBadge = document.getElementById('server-badge');
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
@@ -1245,6 +1251,7 @@
     closeDrawer();
     if (!ui.chatSearch.hidden) closeChatSearch();
     if (ui.diffDialog.open) ui.diffDialog.close();
+    if (ui.worktreeDialog.open) ui.worktreeDialog.close();
     store.active = { ...session };
     store.messages = [];
     store.messageError = null;
@@ -2278,6 +2285,104 @@
       pre.append(h('span', { class: `diff-line${kind}` }, line));
     }
     return pre;
+  }
+
+  // ---- Worktrees ----
+
+  async function openWorktrees() {
+    if (!store.active) return;
+    if (!ui.worktreeDialog.open) ui.worktreeDialog.showModal();
+    await loadWorktrees();
+  }
+
+  async function loadWorktrees() {
+    if (!store.active) return;
+    const key = sessionKey(store.active);
+    store.worktrees.loading = true;
+    store.worktrees.error = null;
+    renderWorktrees();
+    try {
+      const data = await api(`${sessionPath()}/worktrees`);
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.worktrees.items = data && Array.isArray(data.worktrees) ? data.worktrees : [];
+    } catch (error) {
+      if (store.active && sessionKey(store.active) === key) store.worktrees.error = error.message;
+    } finally {
+      if (store.active && sessionKey(store.active) === key) {
+        store.worktrees.loading = false;
+        renderWorktrees();
+      }
+    }
+  }
+
+  function renderWorktrees() {
+    ui.worktreeList.replaceChildren();
+    if (store.worktrees.loading) {
+      ui.worktreeList.append(h('li', { class: 'process-row__empty' }, t('diff.loading')));
+      return;
+    }
+    if (store.worktrees.error) {
+      ui.worktreeList.append(h('li', { class: 'process-row__empty' }, store.worktrees.error));
+      return;
+    }
+    if (store.worktrees.items.length === 0) {
+      ui.worktreeList.append(h('li', { class: 'process-row__empty' }, t('worktree.empty')));
+      return;
+    }
+    for (const item of store.worktrees.items) {
+      const directory = item.directory || '';
+      const name = directory.split('/').filter(Boolean).pop() || directory;
+      ui.worktreeList.append(
+        h(
+          'li',
+          { class: 'worktree-row' },
+          h('span', { class: 'worktree-row__name' }, name),
+          h('span', { class: 'worktree-row__path' }, directory),
+          h(
+            'button',
+            {
+              class: 'worktree-row__remove',
+              type: 'button',
+              dataset: { worktreeDirectory: directory },
+              'aria-label': `${t('worktree.remove')} ${name}`,
+            },
+            '✕'
+          )
+        )
+      );
+    }
+  }
+
+  async function createWorktree() {
+    if (!store.active) return;
+    const name = ui.worktreeName.value.trim();
+    ui.worktreeCreate.disabled = true;
+    try {
+      await api(`${sessionPath()}/worktrees`, { method: 'POST', body: { name: name || undefined } });
+      ui.worktreeName.value = '';
+      showToast(t('worktree.created'), 'info');
+      await loadWorktrees();
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      ui.worktreeCreate.disabled = false;
+    }
+  }
+
+  async function removeWorktree(directory) {
+    if (!store.active) return;
+    const name = directory.split('/').filter(Boolean).pop() || directory;
+    if (!window.confirm(t('worktree.removeConfirm', { name }))) return;
+    try {
+      await api(`${sessionPath()}/worktrees`, {
+        method: 'DELETE',
+        body: { directory, force: true },
+      });
+      showToast(t('worktree.removed'), 'info');
+      await loadWorktrees();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
   }
 
   // ---- In-conversation search ----
@@ -4725,6 +4830,7 @@
       if (!action) return;
       const kind = action.dataset.sessionAction;
       if (kind === 'diff') openDiff();
+      else if (kind === 'worktrees') openWorktrees();
       else if (kind === 'rename') renameActiveSession();
       else if (kind === 'archive') archiveActiveSession();
       else if (kind === 'delete') deleteActiveSession();
@@ -4741,6 +4847,12 @@
       if (start) startProcess(start.dataset.startTarget);
     });
     ui.diffClose.addEventListener('click', () => ui.diffDialog.close());
+    ui.worktreeClose.addEventListener('click', () => ui.worktreeDialog.close());
+    ui.worktreeCreate.addEventListener('click', createWorktree);
+    ui.worktreeList.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-worktree-directory]');
+      if (remove) removeWorktree(remove.dataset.worktreeDirectory);
+    });
     ui.diffModes.addEventListener('click', (event) => {
       const button = event.target.closest('[data-diff-mode]');
       if (!button) return;

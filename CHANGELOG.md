@@ -24,6 +24,8 @@ All notable changes to Unifia are documented here. The format follows
   the branch, with per-file patches and addition/deletion counts.
 - MCP section in the processes panel: servers with their connection status and
   the resources/templates they expose.
+- Worktree manager in the session menu: list, create and remove git worktrees
+  of the session's project (verified against the real repo, cleaned up after).
 - `unifia token` prints the access token and `--rotate` stores a fresh one.
 - Context panel in the dock: prompt, output and cache tokens, cost and the
   remaining context window (using the model's real context limit).

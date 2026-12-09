@@ -42,6 +42,7 @@
       </div>
       <div class="header-menu" id="header-menu" hidden>
         <button type="button" data-session-action="diff" data-i18n="menu.changes">Changes</button>
+        <button type="button" data-session-action="worktrees" data-i18n="menu.worktrees">Worktrees</button>
         <button type="button" data-session-action="rename" data-i18n="menu.rename">Rename</button>
         <button type="button" data-session-action="archive" data-i18n="menu.archive">Archive</button>
         <button type="button" class="header-menu__danger" data-session-action="delete" data-i18n="menu.delete">Delete</button>
@@ -344,6 +345,23 @@
       </div>
       <ul class="model-list" id="model-list"></ul>
       <p class="form-error" id="model-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog class="sheet" id="worktree-dialog" aria-labelledby="worktree-title">
+    <div class="sheet__inner">
+      <div class="sheet__grabber" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <h2 class="sheet__title" id="worktree-title" data-i18n="worktree.title">Worktrees</h2>
+        <button class="icon-btn" id="worktree-close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <ul class="worktree-list" id="worktree-list"></ul>
+      <div class="worktree-add">
+        <input id="worktree-name" type="text" placeholder="New worktree name" aria-label="New worktree name" data-i18n-placeholder="worktree.name" data-i18n-aria-label="worktree.name" autocomplete="off">
+        <button class="btn btn--primary btn--compact" id="worktree-create" type="button" data-i18n="worktree.create">Create</button>
+      </div>
     </div>
   </dialog>
 
