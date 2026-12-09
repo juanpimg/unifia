@@ -1,0 +1,78 @@
+# HTTP API
+
+Every route except the static assets is mounted under `/api` and requires the
+hub token, either as `?token=…` or as `Authorization: Bearer …`. The token lives
+in `~/.local/state/unifia/token` (or `$UNIFIA_TOKEN`).
+
+Errors use the usual status codes with a JSON body:
+
+```json
+{ "error": "message" }
+```
+
+`{harness}` is `opencode` or `dsh`. Session ids come from the harness.
+
+## Status and discovery
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/status` | Version, available harnesses, default project, nodes, TLS. |
+| `GET` | `/api/projects` | Known projects (`name`, `path`). |
+
+## Sessions
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/sessions` | Unified list from every harness and node. Query: `harness`, `project`, `q`, `limit` (default 200). |
+| `POST` | `/api/sessions` | Create a session. Body: `{ "harness", "project", "title"? }`. |
+| `GET` | `/api/sessions/{harness}/{id}` | Session detail. Query: `limit`, `before` (opaque page cursor). Returns `{ session, messages, goal?, todos, hasMore, nextBefore? }`. |
+| `PATCH` | `/api/sessions/{harness}/{id}` | Rename/archive (OpenCode only). Body: `{ "title"?, "archived"? }`. `204` on success. |
+| `DELETE` | `/api/sessions/{harness}/{id}` | Delete a session (OpenCode only). dsh logs are never touched. `204` on success. |
+| `POST` | `/api/sessions/{harness}/{id}/message` | Send a prompt. Body: `{ "text", "images"?, "files"?, "agents"?, "skills"?, "delivery"? }`. Attachments are `{ name?, mime, data }` with base64 `data`. `delivery` is `steer` or `queue` while OpenCode is busy. Returns `202 { ok: true }`. |
+| `POST` | `/api/sessions/{harness}/{id}/abort` | Stop the running turn. |
+| `POST` | `/api/sessions/{harness}/{id}/permission/{request_id}` | Answer a permission request. Body: `{ "reply": "once" \| "always" \| "reject" }`. |
+
+## Goal, models, subagents
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/sessions/{harness}/{id}/goal` | Current goal (`null` when none). |
+| `POST` | `/api/sessions/{harness}/{id}/goal` | Mutate the goal. Body: `{ "action": "create" \| "pause" \| "resume" \| "clear" \| "update", "objective"?, "maxGoalRounds"? }`. |
+| `GET` | `/api/sessions/{harness}/{id}/models` | Model catalog grouped by provider. |
+| `POST` | `/api/sessions/{harness}/{id}/model` | Switch model. Body: `{ "provider", "model", "effort"? }`. |
+| `GET` | `/api/sessions/{harness}/{id}/subagents` | Running subagents. |
+| `GET` | `/api/sessions/{harness}/{id}/commands` | Slash commands available in the session. |
+| `GET` | `/api/sessions/{harness}/{id}/mentions` | File mentions for `@`. |
+| `GET` | `/api/sessions/{harness}/{id}/forms` | Pending forms. |
+| `POST` | `/api/sessions/{harness}/{id}/forms/{form_id}` | Answer a form with a JSON object. |
+
+## Processes and machines
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/processes` | Harness UIs running on this machine, with their systemd units. |
+| `POST` | `/api/processes/stop` | Body: `{ "target" }`. Stops a harness UI (never the OpenCode data server). |
+| `POST` | `/api/processes/start` | Body: `{ "target" }`. Starts it again. |
+| `GET` | `/api/nodes` | Registered machines (`name`, `url`, `token?` never returned). |
+| `POST` | `/api/nodes/join` | Register a machine. Body: `{ "name"?, "url", "token" }`. |
+| `DELETE` | `/api/nodes/{name}` | Forget a machine. |
+
+## Federation proxy
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `ANY` | `/remote/{node}/api/{*path}` | Forwards to the node's hub, injecting its token server-side (SSE included). |
+
+## Events
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/events` | Server-sent events: `session.created`, `session.updated`, `session.status`, `message.started`, `message.delta`, `message.completed`, `tool.started`, `tool.finished`, `permission.asked`, `form.asked`, `form.resolved`, `usage`, `error`. |
+
+## Static assets
+
+| Path | Description |
+| --- | --- |
+| `/` | The single-page app. |
+| `/app.css`, `/app.js` | Frontend styles and logic (embedded in the binary). |
+| `/manifest.webmanifest`, `/icon.svg` | PWA manifest and icon. |

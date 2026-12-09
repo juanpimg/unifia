@@ -124,6 +124,13 @@ installed it elsewhere.
 | GET/POST | `/api/sessions/{harness}/{id}/forms/{formID}` | Pending tool forms and their answers |
 | POST | `/api/sessions/{harness}/{id}/permission/{requestId}` | Answer an OpenCode permission request |
 | GET | `/api/events` | SSE stream of normalized hub events (with `Last-Event-ID` replay) |
+| PATCH/DELETE | `/api/sessions/{harness}/{id}` | Rename, archive or delete an OpenCode session |
+| GET/POST | `/api/processes`, `/api/processes/stop`, `/api/processes/start` | Inspect and manage harness UIs |
+| GET/POST/DELETE | `/api/nodes`, `/api/nodes/join`, `/api/nodes/{name}` | Machines joined to this hub |
+| ANY | `/remote/{node}/api/{*path}` | Proxy to a joined machine (token injected server-side) |
+
+See [docs/api.md](docs/api.md) for the full reference and
+[docs/architecture.md](docs/architecture.md) for how the pieces fit together.
 
 ## Docker
 

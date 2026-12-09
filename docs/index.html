@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifia - one hub for your local agent sessions</title>
+<meta name="description" content="Mobile-first web hub that unifies local OpenCode and DeepSeek Harness (dsh) sessions across machines.">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #151515; --bg-deep: #0f0f0f; --panel: #181818; --surface: #1d1d1d;
+    --surface-2: #242424; --text: #e8e8e8; --muted: #8f8f8f; --faint: #868686;
+    --border: rgba(255,255,255,.08); --border-strong: rgba(255,255,255,.14);
+    --ok: #7fb58f; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--text); }
+  code, pre { font-family: var(--mono); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .02em; }
+  .brand img { width: 26px; height: 26px; }
+  nav a { margin-left: 18px; color: var(--muted); text-decoration: none; font-size: 14px; }
+  nav a:hover { color: var(--text); }
+  .hero { display: grid; gap: 34px; align-items: center; padding: 40px 0 30px; }
+  @media (min-width: 760px) { .hero { grid-template-columns: 1.05fr .95fr; } }
+  .eyebrow { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  h1 { margin: 10px 0 12px; font-size: clamp(34px, 6vw, 54px); line-height: 1.05; letter-spacing: -.02em; }
+  .lead { margin: 0 0 22px; color: var(--muted); font-size: 17px; max-width: 46ch; }
+  .cta { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    display: inline-flex; align-items: center; min-height: 42px; padding: 0 16px;
+    border: 1px solid var(--border-strong); border-radius: 10px; text-decoration: none;
+    font-size: 14px; font-weight: 600;
+  }
+  .btn--primary { background: var(--text); color: #111; border-color: var(--text); }
+  .shot {
+    width: 100%; border: 1px solid var(--border-strong); border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55); display: block;
+  }
+  section { padding: 34px 0; border-top: 1px solid var(--border); }
+  h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.01em; }
+  .sub { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+  .grid { display: grid; gap: 12px; }
+  @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+  .card { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+  .card h3 { margin: 0 0 6px; font-size: 14px; }
+  .card p { margin: 0; color: var(--muted); font-size: 13px; }
+  .install { display: grid; gap: 12px; }
+  @media (min-width: 720px) { .install { grid-template-columns: 1.15fr .85fr; } }
+  pre.block {
+    margin: 0; padding: 14px 16px; overflow-x: auto; background: var(--bg-deep);
+    border: 1px solid var(--border); border-radius: 12px; font-size: 12.5px; line-height: 1.6;
+  }
+  pre.block .c { color: var(--faint); }
+  pre.term {
+    margin: 0; padding: 14px; overflow-x: auto; background: #e8e8e8;
+    border: 1px solid var(--border); border-radius: 12px;
+    font-size: 12px; line-height: 1; text-align: center; color: #0f0f0f;
+  }
+  .term-card { display: grid; gap: 10px; justify-items: center; }
+  .term-card p { margin: 0; color: var(--muted); font-size: 12px; text-align: center; }
+  .pill {
+    display: inline-block; margin-right: 6px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 600;
+  }
+  footer { padding: 26px 0 40px; border-top: 1px solid var(--border); color: var(--faint); font-size: 13px; display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+  footer a { color: var(--muted); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="icon.svg" alt=""> Unifia</div>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="api.md">API</a>
+      <a href="https://github.com/juanpimg/unifia">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <div class="eyebrow">Self-hosted - mobile first</div>
+        <h1>One hub for every local agent session.</h1>
+        <p class="lead">
+          Unifia unifies your OpenCode and DeepSeek Harness (dsh) sessions across all your
+          machines into a single, fast web UI you can open from your phone.
+        </p>
+        <div class="cta">
+          <a class="btn btn--primary" href="#install">Get started</a>
+          <a class="btn" href="https://github.com/juanpimg/unifia">View source</a>
+        </div>
+      </div>
+      <img class="shot" src="ui.png" alt="Unifia chat view with a session open">
+    </div>
+
+    <section id="features">
+      <h2>Everything in one place</h2>
+      <p class="sub">A single Rust binary serves the UI and speaks to each harness natively.</p>
+      <div class="grid">
+        <div class="card"><h3>Two harnesses, one list</h3><p>OpenCode and dsh sessions share one unified model with running state, goals and todos.</p></div>
+        <div class="card"><h3>Many machines</h3><p>Join hubs over Tailscale or LAN; sessions from every node merge into one drawer with per-machine badges.</p></div>
+        <div class="card"><h3>Real chat</h3><p>Streaming markdown, tool calls, subagents, models, permissions and forms - no mocks.</p></div>
+        <div class="card"><h3>Mobile first</h3><p>Dark, monochrome UI with touch gestures: pull to refresh, edge swipe, safe-area aware.</p></div>
+        <div class="card"><h3>Token protected</h3><p>Access is gated by a local token, with optional TLS. Nothing leaves your network.</p></div>
+        <div class="card"><h3>Light on resources</h3><p>About 10 MB idle RSS. dsh logs are scanned in parallel and parsed as a bounded window.</p></div>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p class="sub">Requires Rust (or use Docker / the AUR package).</p>
+      <div class="install">
+        <div style="display:grid;gap:12px">
+          <pre class="block"><span class="c"># build from source</span>
+git clone https://github.com/juanpimg/unifia
+cd unifia
+cargo build --release
+./target/release/unifia serve</pre>
+          <pre class="block"><span class="c"># or Docker</span>
+docker build -t unifia .
+docker run --rm -p 8080:8080 unifia</pre>
+          <pre class="block"><span class="c"># Arch (AUR recipe in the repo)</span>
+cd packaging/aur
+makepkg -si</pre>
+        </div>
+        <div class="term-card">
+          <pre class="term" aria-label="QR code to the repository">  █▀▀▀▀▀█ ▀██▄▄▄▄▀█▄█ ▄ █▀▀▀▀▀█  
+  █ ███ █ ▀▄▄█▄ █▀▀██▀▀ █ ███ █  
+  █ ▀▀▀ █ ▄▄▀ ▄▀▀█ ▀  ▄ █ ▀▀▀ █  
+  ▀▀▀▀▀▀▀ ▀▄█ ▀ █▄█ ▀ █ ▀▀▀▀▀▀▀  
+  ▀ ▀▄▄▄▀▀ ▄▄█▄██ ▀▄ █▄▄▄█  ▀▄█  
+   ██▀█▄▀█▄▀▄█▄▄ ▀ ▀██▀▄▀▀██▀ ▀  
+      █▄▀ █▀█▀ ▀ ██▄ ▄█ ██   ▄█  
+   ▄▀▀▄ ▀▄▀▄█▄█▀█▀ ▀▄█▄▀██▀   ▀  
+   ▄█ ▀█▀██▀  ▀██▄█  ▄▀▀█▄  ▄▄█  
+  ▀▀██▄█▀▄██ ▄▀▄ ██ ▄▀▄ ▄ █▀  ▀  
+  ▀▀▀ ▀ ▀▀▄ ▄▄ ▀ ██▄▀ █▀▀▀██▄▀▄  
+  █▀▀▀▀▀█ ▀▄ █ ▀█▀  ▄▄█ ▀ █   █  
+  █ ███ █  █▀█▀▀█▄█ ▄███▀▀██▄▀█  
+  █ ▀▀▀ █ ▀▀▄▄▀ ▀██▀▄ ▄▀ ▄█▄ ▀▀  
+  ▀▀▀▀▀▀▀ ▀▀▀▀  ▀ ▀   ▀   ▀▀  ▀  </pre>
+          <p>Scan to open the repository</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Run it as a service</h2>
+      <p class="sub">A systemd user unit is included; the token is generated on first run.</p>
+      <pre class="block">systemctl --user enable --now unifia.service
+<span class="c"># print a token-aware QR for your phone</span>
+unifia qr
+<span class="c"># add another machine as a node</span>
+unifia join --name laptop --url http://100.x.y.z:3000</pre>
+      <p>
+        <span class="pill">Rust</span><span class="pill">axum</span><span class="pill">tokio</span>
+        <span class="pill">no build step</span><span class="pill">MIT</span>
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <span>Unifia - a local-first session hub.</span>
+    <span><a href="architecture.md">Architecture</a> &middot; <a href="api.md">API</a> &middot; <a href="connect-machines.md">Connect machines</a> &middot; <a href="https://github.com/juanpimg/unifia">GitHub</a></span>
+  </footer>
+</div>
+</body>
+</html>
