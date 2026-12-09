@@ -97,21 +97,33 @@ try {
   };
 
   const all = [];
-  all.push(...(await audit('home')));
-  await evaluate(`document.getElementById('menu-btn').click()`);
-  await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
-  all.push(...(await audit('drawer')));
-  const opened = await evaluate(`(() => {
-    const item = document.querySelector('.session-item');
-    if (!item) return false;
-    item.click();
-    return true;
-  })()`);
-  if (opened) {
-    await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'true'`, 5000, 'drawer closed');
-    await sleep(1500);
-    all.push(...(await audit('chat')));
-  }
+  const runStates = async (prefix) => {
+    all.push(...(await audit(`${prefix}home`)));
+    await evaluate(`document.getElementById('menu-btn').click()`);
+    await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer');
+    all.push(...(await audit(`${prefix}drawer`)));
+    const opened = await evaluate(`(() => {
+      const item = document.querySelector('.session-item');
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`);
+    if (opened) {
+      await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'true'`, 5000, 'drawer closed');
+      await sleep(1500);
+      all.push(...(await audit(`${prefix}chat`)));
+    }
+  };
+
+  await runStates('');
+  // Second pass with the optional light theme.
+  await evaluate(`localStorage.setItem('unifia.theme', 'light')`);
+  await send('Page.navigate', { url: APP_URL });
+  await waitFor(`document.querySelectorAll('.session-item').length > 0`, 30000, 'sessions (light)');
+  await waitFor(`document.documentElement.dataset.theme === 'light'`, 5000, 'light theme applied');
+  await evaluate(AXE_SOURCE);
+  await runStates('light ');
+  await evaluate(`localStorage.removeItem('unifia.theme')`);
 
   const total = all.length;
   const serious = all.filter((v) => v.impact === 'serious' || v.impact === 'critical').length;

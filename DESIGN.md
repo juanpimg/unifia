@@ -28,6 +28,10 @@ into the conversation.
 **AA or Gone.** Body and metadata text clear WCAG AA (4.5:1) on both `--bg` and
 `--surface`. Muted is not an excuse.
 
+**Dark First, Light on Request.** Graphite is the identity; the light palette is
+a full token override for daylight, never a per-component patch. Both themes
+must pass the same accessibility audit.
+
 **44 for Thumbs.** Primary controls keep a 44px touch target; secondary ones a
 24px minimum.
 

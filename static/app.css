@@ -1,6 +1,7 @@
 /* ==========================================================================
    Unifia - local-first session hub
-   Mobile-first, always dark. No external assets or fonts.
+   Mobile-first, dark by default with an optional light theme.
+   No external assets or fonts.
    ========================================================================== */
 
 :root {
@@ -33,10 +34,72 @@
   --radius-lg: 16px;
   --radius-pill: 999px;
   --app-max: 880px;
+  --bar-bg: rgba(21, 21, 21, 0.82);
+  --hover: rgba(255, 255, 255, 0.035);
+  --selection: rgba(255, 255, 255, 0.2);
+  --scrollbar: rgba(255, 255, 255, 0.18);
+  --focus-border: rgba(255, 255, 255, 0.28);
+  --on-accent: #0a0a0a;
+  --skeleton-a: rgba(255, 255, 255, 0.04);
+  --skeleton-b: rgba(255, 255, 255, 0.085);
+  --code-inline-bg: rgba(255, 255, 255, 0.06);
+  --code-inline-text: #e8e3ff;
+  --syntax-strong: #f5f3ff;
+  --syntax-number: #f3b56c;
+  --pop-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --sheet-shadow: 0 -20px 60px rgba(0, 0, 0, 0.45);
+  --danger-border: rgba(255, 111, 125, 0.24);
+  --danger-border-strong: rgba(255, 111, 125, 0.3);
+  --danger-text: #ffc0c6;
+  --danger-text-strong: #ffc4ca;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Optional light theme: drawer toggle, persisted per browser. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f2;
+  --bg-deep: #e9e9e5;
+  --panel: #fdfdfc;
+  --surface: #efefeb;
+  --surface-2: #e5e5e0;
+  --surface-3: #d9d9d3;
+  --text: #171716;
+  --muted: #575754;
+  --faint: #676763;
+  --border: rgba(0, 0, 0, 0.11);
+  --border-strong: rgba(0, 0, 0, 0.18);
+  --accent: #232322;
+  --accent-strong: #0f0f0e;
+  --accent-2: #494947;
+  --accent-soft: rgba(0, 0, 0, 0.06);
+  --accent-softer: rgba(0, 0, 0, 0.035);
+  --ok: #2c6e43;
+  --warn: #7a5200;
+  --danger: #a62b33;
+  --danger-soft: rgba(166, 43, 51, 0.08);
+  --shadow: 0 14px 40px rgba(0, 0, 0, 0.12);
+  --bar-bg: rgba(253, 253, 252, 0.86);
+  --hover: rgba(0, 0, 0, 0.04);
+  --selection: rgba(0, 0, 0, 0.18);
+  --scrollbar: rgba(0, 0, 0, 0.22);
+  --focus-border: rgba(0, 0, 0, 0.32);
+  --on-accent: #fdfdfc;
+  --skeleton-a: rgba(0, 0, 0, 0.05);
+  --skeleton-b: rgba(0, 0, 0, 0.09);
+  --code-inline-bg: rgba(0, 0, 0, 0.05);
+  --code-inline-text: #3d2f66;
+  --syntax-strong: #2d1b6e;
+  --syntax-number: #8a4b00;
+  --pop-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  --sheet-shadow: 0 -20px 60px rgba(0, 0, 0, 0.16);
+  --danger-border: rgba(166, 43, 51, 0.28);
+  --danger-border-strong: rgba(166, 43, 51, 0.4);
+  --danger-text: #8f2027;
+  --danger-text-strong: #7c1a20;
 }
 
 *,
@@ -118,12 +181,12 @@ svg {
 }
 
 ::selection {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--selection);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -133,7 +196,7 @@ svg {
 
 ::-webkit-scrollbar-thumb {
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--scrollbar);
 }
 
 ::-webkit-scrollbar-track {
@@ -180,7 +243,7 @@ svg {
   min-height: 56px;
   padding: 5px 10px;
   border-bottom: 1px solid var(--border);
-  background: rgba(21, 21, 21, 0.82);
+  background: var(--bar-bg);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
 }
@@ -396,7 +459,7 @@ svg {
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--pop-shadow);
   font-size: 12px;
   font-weight: 650;
   transform: translateX(-50%);
@@ -603,7 +666,7 @@ svg {
 }
 
 .md strong {
-  color: #f5f3ff;
+  color: var(--syntax-strong);
   font-weight: 700;
 }
 
@@ -622,8 +685,8 @@ svg {
   padding: 0.13em 0.38em;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #e8e3ff;
+  background: var(--code-inline-bg);
+  color: var(--code-inline-text);
   font-family: var(--font-mono);
   font-size: 0.86em;
   overflow-wrap: anywhere;
@@ -710,7 +773,7 @@ svg {
   min-height: 44px;
   padding: 0 4px 0 12px;
   border-bottom: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--hover);
 }
 
 .code-block__lang {
@@ -775,7 +838,7 @@ svg {
 }
 
 .tok-num {
-  color: #f3b56c;
+  color: var(--syntax-number);
 }
 
 .tok-bool {
@@ -1208,7 +1271,7 @@ svg {
 
 .skeleton {
   border-radius: 7px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 20%, rgba(255, 255, 255, 0.085) 45%, rgba(255, 255, 255, 0.04) 70%);
+  background: linear-gradient(90deg, var(--skeleton-a) 20%, var(--skeleton-b) 45%, var(--skeleton-a) 70%);
   background-size: 220% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }
@@ -1703,7 +1766,7 @@ svg {
 }
 
 .composer__field:focus-within {
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: var(--focus-border);
 }
 
 .composer__input {
@@ -1756,7 +1819,7 @@ svg {
 
 .round-btn--send {
   background: var(--accent);
-  color: #0a0a0a;
+  color: var(--on-accent);
 }
 
 .round-btn--send svg {
@@ -2205,7 +2268,7 @@ svg {
 
 .btn--primary {
   background: var(--accent);
-  color: #0a0a0a;
+  color: var(--on-accent);
 }
 
 .btn--primary:active {
@@ -2654,7 +2717,7 @@ body.drawer-open .drawer {
   border-radius: 22px 22px 0 0;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--sheet-shadow);
   overscroll-behavior: contain;
 }
 
@@ -2761,10 +2824,10 @@ body.drawer-open .drawer {
 .form-error {
   margin: 0;
   padding: 9px 11px;
-  border: 1px solid rgba(255, 111, 125, 0.24);
+  border: 1px solid var(--danger-border);
   border-radius: 10px;
   background: var(--danger-soft);
-  color: #ffc0c6;
+  color: var(--danger-text);
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -2801,8 +2864,8 @@ body.drawer-open .drawer {
 }
 
 .toast--error {
-  border-color: rgba(255, 111, 125, 0.3);
-  color: #ffc4ca;
+  border-color: var(--danger-border-strong);
+  color: var(--danger-text-strong);
 }
 
 .no-js {

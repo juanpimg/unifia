@@ -147,7 +147,20 @@ try {
   await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'true'`, 5000, 'drawer closed by swipe');
   check('swipe left closes the drawer', true);
 
-  // 5. The #machines hash opens the machines panel on a fresh load (tray link).
+  // 5. The theme toggle persists across reloads.
+  await evaluate(`document.getElementById('menu-btn').click()`);
+  await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer for theme');
+  await evaluate(`document.getElementById('theme-toggle').click()`);
+  check('the theme toggle switches to light', (await evaluate(`document.documentElement.dataset.theme`)) === 'light');
+  await send('Page.navigate', { url: APP_URL });
+  await waitFor(`document.querySelectorAll('.session-item').length > 0`, 30000, 'reload');
+  check(
+    'the theme choice persists after a reload',
+    (await evaluate(`document.documentElement.dataset.theme`)) === 'light'
+  );
+  await evaluate(`localStorage.removeItem('unifia.theme')`);
+
+  // 6. The #machines hash opens the machines panel on a fresh load (tray link).
   await send('Page.navigate', { url: 'about:blank' });
   await sleep(300);
   await send('Page.navigate', { url: `${APP_URL}#machines` });

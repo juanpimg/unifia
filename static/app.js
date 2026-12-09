@@ -278,6 +278,7 @@
     ui.drawerBackdrop = document.getElementById('drawer-backdrop');
     ui.drawer = document.getElementById('drawer');
     ui.langSelect = document.getElementById('lang-select');
+    ui.themeToggle = document.getElementById('theme-toggle');
     ui.serverBadge = document.getElementById('server-badge');
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
@@ -371,6 +372,7 @@
     bindEvents();
     initGestures();
     applyI18n();
+    applyTheme(storedTheme(), false);
     ensureTarget();
     populateTargetSelects();
     renderHeader();
@@ -638,6 +640,27 @@
   }
 
   // ---- Touch gestures ----
+
+  function storedTheme() {
+    try {
+      return localStorage.getItem('unifia.theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  }
+
+  function applyTheme(theme, persist = true) {
+    store.theme = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = store.theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', store.theme === 'light' ? '#f5f5f2' : '#151515');
+    if (ui.themeToggle) ui.themeToggle.setAttribute('aria-pressed', String(store.theme === 'light'));
+    if (persist) {
+      try {
+        localStorage.setItem('unifia.theme', store.theme);
+      } catch {}
+    }
+  }
 
   function applyI18n() {
     document.documentElement.lang = store.lang;
@@ -4569,6 +4592,9 @@
     ui.processesStart.addEventListener('click', (event) => {
       const start = event.target.closest('[data-start-target]');
       if (start) startProcess(start.dataset.startTarget);
+    });
+    ui.themeToggle.addEventListener('click', () => {
+      applyTheme(store.theme === 'light' ? 'dark' : 'light');
     });
     ui.langSelect.addEventListener('change', () => {
       store.lang = ui.langSelect.value;

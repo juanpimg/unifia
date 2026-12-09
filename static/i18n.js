@@ -15,6 +15,7 @@
   const DICTIONARIES = {
     en: {
       'lang.label': 'Language',
+      'theme.toggle': 'Toggle theme',
       'attach.label': 'Attach files',
       'notify.label': 'Notifications',
       'menu.rename': 'Rename',
@@ -108,6 +109,7 @@
     },
     es: {
       'lang.label': 'Idioma',
+      'theme.toggle': 'Cambiar tema',
       'attach.label': 'Adjuntar archivos',
       'notify.label': 'Notificaciones',
       'menu.rename': 'Renombrar',
