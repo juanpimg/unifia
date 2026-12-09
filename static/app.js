@@ -285,6 +285,7 @@
     ui.emptyTitle = document.getElementById('empty-title');
     ui.emptyText = document.getElementById('empty-text');
     ui.emptyAction = document.getElementById('empty-action');
+    ui.homeRecents = document.getElementById('home-recents');
     ui.jumpLatest = document.getElementById('jump-latest');
     ui.targetBar = document.getElementById('target-bar');
     ui.targetLabel = document.getElementById('target-label');
@@ -786,6 +787,7 @@
   }
 
   function renderSessionList() {
+    renderHomeRecents();
     if (store.drawerView === 'projects') {
       renderProjectsView();
       return;
@@ -1033,6 +1035,36 @@
     }
   }
 
+  function renderHomeRecents() {
+    if (!ui.homeRecents) return;
+    if (store.active) {
+      ui.homeRecents.hidden = true;
+      return;
+    }
+    const sessions = store.sessions
+      .slice()
+      .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+      .slice(0, 5);
+    ui.homeRecents.replaceChildren();
+    ui.homeRecents.hidden = sessions.length === 0;
+    if (sessions.length === 0) return;
+    ui.homeRecents.append(h('div', { class: 'home-recents__label' }, 'Recent'));
+    for (const session of sessions) {
+      const button = h(
+        'button',
+        { class: 'home-recent', type: 'button' },
+        h('span', { class: 'home-recent__title' }, session.title || UNTITLED),
+        h(
+          'span',
+          { class: 'home-recent__meta' },
+          `${HARNESS_LABEL[session.harness] || session.harness} · ${serverLabel(session.server)} · ${formatRelative(session.updatedAt)}`
+        )
+      );
+      button.addEventListener('click', () => openSession(session));
+      ui.homeRecents.append(button);
+    }
+  }
+
   function renderEmptyState() {
     if (store.messageLoading) {
       ui.emptyState.hidden = true;
@@ -1045,6 +1077,7 @@
         actionLabel: 'New session',
         action: () => openNewSessionDialog(),
       });
+      renderHomeRecents();
       return;
     }
     if (store.messageError) {

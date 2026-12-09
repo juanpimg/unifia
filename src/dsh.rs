@@ -653,35 +653,61 @@ fn scan_sessions(
         .into_iter()
         .map(|(p, m, s, summary, depth, parent)| (p, (m, s, summary, depth, parent)))
         .collect();
+    // Decoding a hundred megabytes of zstd is CPU bound: fan out over the
+    // available cores while keeping the original order.
+    let files = session_files(home);
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .clamp(1, 8);
+    let chunk = files.len().div_ceil(workers).max(1);
+    let cached_ref = &cached;
     let mut out = Vec::new();
-    for path in session_files(home) {
-        let meta = std::fs::metadata(&path)?;
-        let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
-        let size = meta.len();
-        if let Some((cmtime, csize, summary, depth, parent)) = cached.get(&path)
-            && *cmtime == mtime
-            && *csize == size
-        {
-            out.push((
-                path,
-                Scanned {
-                    summary: summary.clone(),
-                    depth: *depth,
-                    parent: parent.clone(),
-                },
-            ));
-            continue;
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for slice in files.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                let mut rows = Vec::new();
+                for path in slice {
+                    let Ok(meta) = std::fs::metadata(path) else {
+                        continue;
+                    };
+                    let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+                    let size = meta.len();
+                    if let Some((cmtime, csize, summary, depth, parent)) = cached_ref.get(path)
+                        && *cmtime == mtime
+                        && *csize == size
+                    {
+                        rows.push((
+                            path.clone(),
+                            Scanned {
+                                summary: summary.clone(),
+                                depth: *depth,
+                                parent: parent.clone(),
+                            },
+                        ));
+                        continue;
+                    }
+                    match scan_one(path, &meta) {
+                        Ok(scanned) => rows.push((path.clone(), scanned)),
+                        Err(err) => {
+                            tracing::warn!(
+                                "skipping unreadable dsh session {}: {err:#}",
+                                path.display()
+                            );
+                        }
+                    }
+                }
+                rows
+            }));
         }
-        match scan_one(&path, &meta) {
-            Ok(scanned) => out.push((path, scanned)),
-            Err(err) => {
-                tracing::warn!(
-                    "skipping unreadable dsh session {}: {err:#}",
-                    path.display()
-                );
+        for handle in handles {
+            match handle.join() {
+                Ok(rows) => out.extend(rows),
+                Err(_) => tracing::warn!("a dsh scan worker panicked"),
             }
         }
-    }
+    });
     Ok(out)
 }
 
@@ -1169,6 +1195,40 @@ mod tests {
         assert_eq!(model["model"], "subq-savant-1.4-free");
         assert_eq!(model["reasoningEffort"], "max");
         assert!(meta.goal.is_none());
+    }
+
+    #[test]
+    fn scans_sessions_in_parallel_and_reuses_the_cache() {
+        let home = std::env::temp_dir().join(format!("unifia-scan-{}", std::process::id()));
+        let dir = home.join("sessions/--tmp--/session-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = format!(
+            "{}\n{}\n",
+            json!({"type": "session", "version": 4, "id": "session-1", "createdAt": 1, "cwd": "/tmp"}),
+            json!({"type": "session/title", "seq": 1, "time": 2, "data": {"title": "hola"}})
+        );
+        std::fs::write(
+            dir.join("session.v4.jsonl.zstd"),
+            zstd::stream::encode_all(log.as_bytes(), 3).unwrap(),
+        )
+        .unwrap();
+        let first = scan_sessions(&home, Vec::new()).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].1.summary.title, "hola");
+        let file = dir.join("session.v4.jsonl.zstd");
+        let meta = std::fs::metadata(&file).unwrap();
+        let cached = vec![(
+            file,
+            meta.modified().unwrap(),
+            meta.len(),
+            first[0].1.summary.clone(),
+            0,
+            None,
+        )];
+        let second = scan_sessions(&home, cached).unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].1.summary.id, "session-1");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
