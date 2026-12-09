@@ -416,11 +416,24 @@ async fn css(headers: HeaderMap) -> Response {
 }
 
 async fn js(headers: HeaderMap) -> Response {
-    embedded_asset(
-        &headers,
-        "text/javascript; charset=utf-8",
-        include_str!("../../static/app.js"),
-    )
+    embedded_asset(&headers, "text/javascript; charset=utf-8", app_js())
+}
+
+/// The frontend is split by concern under `static/app/` and served as one
+/// file: still no build step, but smaller sources to work with.
+fn app_js() -> &'static str {
+    static APP_JS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    APP_JS.get_or_init(|| {
+        [
+            include_str!("../../static/app/01-core.js"),
+            include_str!("../../static/app/02-boot.js"),
+            include_str!("../../static/app/03-drawer.js"),
+            include_str!("../../static/app/04-chat.js"),
+            include_str!("../../static/app/05-markdown.js"),
+            include_str!("../../static/app/06-events.js"),
+        ]
+        .concat()
+    })
 }
 
 async fn lib_js(headers: HeaderMap) -> Response {
@@ -549,6 +562,15 @@ mod tests {
             embedded_asset(&HeaderMap::new(), "text/plain", "other").status(),
             StatusCode::OK
         );
+    }
+
+    #[test]
+    fn serves_the_whole_frontend_from_the_fragments() {
+        let js = app_js();
+        assert!(js.starts_with("'use strict';"));
+        assert!(js.trim_end().ends_with("})();"));
+        assert!(js.contains("function openDrawer()"));
+        assert!(js.contains("function createCodeBlock("));
     }
 
     #[test]

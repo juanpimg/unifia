@@ -46,6 +46,8 @@ All notable changes to Unifia are documented here. The format follows
   certificate: proxying works with the CA and is rejected without it.
 - CI measures line coverage with cargo-llvm-cov and fails under 25%.
 - `src/api.rs` split into `api/` modules (core, sessions, models, system).
+- The 4.6k-line `static/app.js` split by concern under `static/app/`; the hub
+  concatenates the fragments when serving `/app.js` (still no build step).
 - Full-text search inside conversations from the drawer (bounded to the newest
   sessions and their last messages); tapping a hit opens it and marks the
   matching message.

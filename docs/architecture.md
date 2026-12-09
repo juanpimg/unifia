@@ -84,9 +84,9 @@ with mode 0600 and never returned by the API.
 
 ## Frontend
 
-A single vanilla-JS file (`static/app.js`) with no build step: state in a
-`store` object, small `h()` DOM helper, hash-free routing by state, SSE for
-live updates. The drawer has a flat Recents view (reorderable, persisted in
+Vanilla JS with no build step, split by concern under `static/app/` and
+served concatenated as `/app.js`: state in a `store` object, a small `h()`
+DOM helper, routing by state and SSE for live updates. The drawer has a flat Recents view (reorderable, persisted in
 `localStorage`) and a grouped Projects view. Touch gestures: pull-to-refresh
 and edge swipe for the drawer. Accessibility: focus management, inert
 backgrounds, ARIA on popovers, skip-friendly landmarks.
