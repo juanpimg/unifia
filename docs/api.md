@@ -57,6 +57,10 @@ Errors use the usual status codes with a JSON body:
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/processes` | Harness UIs running on this machine, with their systemd units. |
+| `POST` | `/api/terminal` | Open a shell PTY (OpenCode) bridged by the hub. Returns `{ id }`. |
+| `GET` | `/api/terminal/{id}/events` | SSE stream of terminal output (`output` events whose data is `{ "text" }`). |
+| `POST` | `/api/terminal/{id}/input` | Send input. Body: `{ "text" }` (include `\n` to run it). |
+| `DELETE` | `/api/terminal/{id}` | Close the terminal and kill the PTY. |
 | `POST` | `/api/processes/stop` | Body: `{ "target" }`. Stops a harness UI (never the OpenCode data server). |
 | `POST` | `/api/processes/start` | Body: `{ "target" }`. Starts it again. |
 | `GET` | `/api/nodes` | Registered machines (`name`, `url`, `token?` never returned). |

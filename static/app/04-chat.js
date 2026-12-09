@@ -1340,6 +1340,75 @@
     loadProcesses();
   }
 
+  // ---- Terminal ----
+
+  /// Strip ANSI control sequences and normalize line endings.
+  function cleanTerminal(text) {
+    return String(text || '')
+      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+      .replace(/\x1b[@-Z\\-_]/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n');
+  }
+
+  function appendTerminal(text) {
+    const clean = cleanTerminal(text);
+    if (!clean) return;
+    const combined = (ui.terminalOutput.textContent + clean).slice(-120_000);
+    ui.terminalOutput.textContent = combined;
+    ui.terminalOutput.scrollTop = ui.terminalOutput.scrollHeight;
+  }
+
+  async function openTerminal() {
+    if (store.terminal.id) return;
+    ui.terminalOpen.disabled = true;
+    try {
+      const data = await api('/api/terminal', { method: 'POST' });
+      store.terminal.id = data.id;
+      ui.terminal.hidden = false;
+      ui.terminalOpen.hidden = true;
+      ui.terminalOutput.textContent = '';
+      const source = new EventSource(`/api/terminal/${encodeURIComponent(data.id)}/events`);
+      source.addEventListener('output', (event) => {
+        try {
+          appendTerminal(JSON.parse(event.data).text);
+        } catch {}
+      });
+      store.terminal.source = source;
+      ui.terminalInput.focus();
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      ui.terminalOpen.disabled = false;
+    }
+  }
+
+  function closeTerminal() {
+    const id = store.terminal.id;
+    if (store.terminal.source) store.terminal.source.close();
+    store.terminal = { id: null, source: null };
+    ui.terminal.hidden = true;
+    ui.terminalOpen.hidden = false;
+    ui.terminalOutput.textContent = '';
+    if (id) api(`/api/terminal/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+  }
+
+  async function sendTerminalInput(event) {
+    event.preventDefault();
+    if (!store.terminal.id) return;
+    const text = ui.terminalInput.value;
+    ui.terminalInput.value = '';
+    try {
+      await api(`/api/terminal/${encodeURIComponent(store.terminal.id)}/input`, {
+        method: 'POST',
+        body: { text: `${text}\n` },
+      });
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
   async function loadMcp() {
     ui.mcpList.replaceChildren(h('li', { class: 'process-row__empty' }, '…'));
     try {

@@ -90,6 +90,7 @@
     server: 'local',
     chatSearch: { matches: [], index: 0 },
     diff: { mode: 'turn', files: [], loading: false, error: null },
+    terminal: { id: null, source: null },
     worktrees: { items: [], loading: false, error: null },
     /// name -> { online, at }: short-lived, refreshed on demand or by push.
     nodeStatus: {},
@@ -350,6 +351,11 @@
     ui.processesStart = document.getElementById('processes-start');
     ui.machinesList = document.getElementById('machines-list');
     ui.mcpList = document.getElementById('mcp-list');
+    ui.terminal = document.getElementById('terminal');
+    ui.terminalOutput = document.getElementById('terminal-output');
+    ui.terminalForm = document.getElementById('terminal-form');
+    ui.terminalInput = document.getElementById('terminal-input');
+    ui.terminalOpen = document.getElementById('terminal-open');
     ui.machineName = document.getElementById('machine-name');
     ui.machineUrl = document.getElementById('machine-url');
     ui.machineToken = document.getElementById('machine-token');

@@ -445,6 +445,77 @@ impl OpenCodeClient {
         Ok(out)
     }
 
+    /// Base URL for WebSocket connects (ws:// or wss://).
+    pub fn ws_base(&self) -> String {
+        if let Some(rest) = self.base.strip_prefix("https://") {
+            format!("wss://{rest}")
+        } else if let Some(rest) = self.base.strip_prefix("http://") {
+            format!("ws://{rest}")
+        } else {
+            self.base.clone()
+        }
+    }
+
+    /// Open an interactive shell PTY and return its id.
+    pub async fn open_pty(&self, cwd: &str) -> Result<String> {
+        let created = self
+            .request(
+                reqwest::Method::POST,
+                "/api/pty",
+                None,
+                Some(json!({
+                    "command": "bash",
+                    "args": ["-i"],
+                    "title": "Unifia terminal",
+                    "cwd": cwd,
+                    "env": {},
+                })),
+            )
+            .await?;
+        created["data"]["id"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| anyhow!("OpenCode did not return a PTY id"))
+    }
+
+    pub async fn delete_pty(&self, id: &str) -> Result<()> {
+        self.request(
+            reqwest::Method::DELETE,
+            &format!("/api/pty/{id}"),
+            None,
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Short-lived single-use ticket for the PTY WebSocket. OpenCode only
+    /// issues it to requests carrying its own internal ticket header.
+    pub async fn pty_ticket(&self, id: &str) -> Result<String> {
+        let resp = self
+            .http
+            .post(format!("{}/api/pty/{id}/connect-token", self.base))
+            .basic_auth("opencode", Some(&self.password))
+            .header("x-opencode-ticket", "1")
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .context("OpenCode request failed")?;
+        let status = resp.status();
+        let bytes = resp.bytes().await.context("reading OpenCode response")?;
+        if !status.is_success() {
+            bail!(
+                "OpenCode POST /api/pty/{id}/connect-token -> {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            );
+        }
+        let value: Value = serde_json::from_slice(&bytes).context("parsing OpenCode response")?;
+        value["data"]["ticket"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| anyhow!("OpenCode did not return a PTY ticket"))
+    }
+
     /// Projects known to OpenCode: {id, canonical, vcs, …}.
     pub async fn projects(&self) -> Result<Vec<Value>> {
         let v = self

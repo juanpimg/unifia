@@ -752,6 +752,9 @@
       if (remove) removeNode(remove.dataset.removeNode);
     });
     ui.machineJoin.addEventListener('click', joinNode);
+    ui.terminalOpen.addEventListener('click', openTerminal);
+    ui.terminalForm.addEventListener('submit', sendTerminalInput);
+    ui.processesDialog.addEventListener('close', closeTerminal);
     document.addEventListener('click', (event) => {
       if (!Object.values(store.dock).some(Boolean)) return;
       if (event.target.closest('#session-dock')) return;

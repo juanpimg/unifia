@@ -409,6 +409,15 @@
       <div class="processes-section-label" data-i18n="processes.sectionProcesses">Processes</div>
       <div class="processes-start" id="processes-start"></div>
       <ul class="processes-list" id="processes-list"></ul>
+      <div class="processes-section-label" data-i18n="processes.terminal">Terminal</div>
+      <div class="terminal" id="terminal" hidden>
+        <pre class="terminal__output" id="terminal-output" tabindex="0" role="region" aria-label="Terminal output" data-i18n-aria-label="terminal.output"></pre>
+        <form class="terminal__input" id="terminal-form">
+          <input id="terminal-input" type="text" placeholder="Type a command…" aria-label="Terminal input" data-i18n-placeholder="terminal.placeholder" data-i18n-aria-label="terminal.input" autocomplete="off" spellcheck="false">
+          <button class="btn btn--ghost btn--compact" type="submit" data-i18n="terminal.send">Send</button>
+        </form>
+      </div>
+      <button class="btn btn--ghost btn--compact terminal-open" id="terminal-open" type="button" data-i18n="terminal.open">Open terminal</button>
       <div class="sheet__actions">
         <button class="btn btn--ghost" id="processes-refresh" type="button" data-i18n="processes.refresh">Refresh</button>
       </div>

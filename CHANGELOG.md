@@ -26,6 +26,8 @@ All notable changes to Unifia are documented here. The format follows
   the resources/templates they expose.
 - Worktree manager in the session menu: list, create and remove git worktrees
   of the session's project (verified against the real repo, cleaned up after).
+- Integrated terminal in the processes panel: a shell PTY from OpenCode,
+  streamed over SSE with input from the UI (no raw WebSocket needed).
 - `unifia token` prints the access token and `--rotate` stores a fresh one.
 - Context panel in the dock: prompt, output and cache tokens, cost and the
   remaining context window (using the model's real context limit).

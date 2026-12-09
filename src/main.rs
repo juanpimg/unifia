@@ -10,6 +10,7 @@ mod model;
 mod nodes;
 mod opencode;
 mod qr;
+mod terminal;
 mod tray;
 
 use crate::config::Config;
@@ -132,6 +133,7 @@ async fn main() -> anyhow::Result<()> {
         drafts: Default::default(),
         dsh_version,
         auth_limiter: api::AuthLimiter::new(),
+        terminals: std::sync::Arc::new(terminal::Terminals::new()),
     });
     let app = api::router(state);
 

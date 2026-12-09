@@ -50,6 +50,7 @@ pub struct AppState {
     pub drafts: Mutex<HashMap<String, SessionSummary>>,
     pub dsh_version: Option<String>,
     pub auth_limiter: AuthLimiter,
+    pub terminals: Arc<crate::terminal::Terminals>,
 }
 
 /// Per-peer failed-auth limiter: 20 misses per minute, then 429.
@@ -174,6 +175,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{harness}/{id}/forms/{form_id}", post(reply_form))
         .route("/sessions/{harness}/{id}/models", get(list_models))
         .route("/sessions/{harness}/{id}/model", post(switch_model))
+        .route("/terminal", post(create_terminal))
+        .route("/terminal/{id}", axum::routing::delete(delete_terminal))
+        .route("/terminal/{id}/events", get(terminal_events))
+        .route("/terminal/{id}/input", post(terminal_input))
         .route("/processes", get(processes_list))
         .route("/processes/stop", post(processes_stop))
         .route("/processes/start", post(processes_start))

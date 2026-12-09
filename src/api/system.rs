@@ -1,5 +1,77 @@
 use super::*;
 
+pub(super) async fn create_terminal(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, AppError> {
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let id = client.open_pty(&state.config.default_project).await?;
+    let ticket = client.pty_ticket(&id).await?;
+    let ws_url = format!(
+        "{}/api/pty/{id}/connect?ticket={ticket}&cursor=0",
+        client.ws_base()
+    );
+    crate::terminal::bridge(state.terminals.clone(), id.clone(), ws_url);
+    Ok(Json(json!({ "id": id })))
+}
+
+pub(super) async fn delete_terminal(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    if state.terminals.remove(&id)
+        && let Some(client) = state.opencode.as_ref()
+    {
+        let _ = client.delete_pty(&id).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn terminal_events(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, AppError> {
+    let mut receiver = state
+        .terminals
+        .subscribe(&id)
+        .ok_or_else(|| AppError::not_found("terminal not found"))?;
+    let stream = async_stream::stream! {
+        loop {
+            match receiver.recv().await {
+                Ok(text) => {
+                    let data = serde_json::to_string(&json!({ "text": text })).unwrap_or_default();
+                    yield Ok(Event::default().event("output").data(data));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+}
+
+#[derive(Deserialize)]
+pub(super) struct TerminalInput {
+    text: String,
+}
+
+pub(super) async fn terminal_input(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<TerminalInput>,
+) -> Result<StatusCode, AppError> {
+    let input = state
+        .terminals
+        .input(&id)
+        .ok_or_else(|| AppError::not_found("terminal not found"))?;
+    input
+        .send(body.text)
+        .map_err(|_| AppError::unavailable("terminal closed"))?;
+    Ok(StatusCode::ACCEPTED)
+}
+
 pub(super) async fn processes_list() -> Json<Value> {
     Json(json!({ "processes": crate::harnesses::list() }))
 }
