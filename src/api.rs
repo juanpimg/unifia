@@ -142,7 +142,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), auth))
         .fallback(fallback);
 
-    protected.with_state(state)
+    // Nodes push activity here with their own token, so this route sits
+    // outside the hub-token middleware on purpose.
+    let push = Router::new()
+        .route("/node/push", post(node_push))
+        .with_state(state.clone());
+    protected.with_state(state).merge(push)
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -1470,6 +1475,32 @@ async fn reply_permission(
         .reply_permission(&id, &request_id, &body.decision)
         .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct NodePushBody {
+    node: String,
+}
+
+/// A node reports activity; the master re-emits it so its UI can refresh.
+async fn node_push(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<NodePushBody>,
+) -> Result<StatusCode, AppError> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    let Some(name) = state.nodes.authorize(&body.node, token) else {
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "unknown node or invalid token",
+        ));
+    };
+    state.bus.publish(HubEvent::NodeChanged { server: name });
+    Ok(StatusCode::ACCEPTED)
 }
 
 #[derive(Deserialize)]

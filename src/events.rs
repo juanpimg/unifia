@@ -62,6 +62,45 @@ impl EventBus {
     }
 }
 
+/// Relay local hub activity to a master hub (`UNIFIA_UPSTREAM`): the node
+/// only says "something changed", and the master's UI refreshes without the
+/// master having to poll the node.
+pub fn spawn_upstream_relay(upstream: String, node: String, token: String, bus: &EventBus) {
+    let mut events = bus.subscribe();
+    tokio::spawn(async move {
+        let client = reqwest::Client::new();
+        let url = format!("{upstream}/node/push");
+        loop {
+            // Wait for activity, ignoring a lagged receiver.
+            match events.recv().await {
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+            // Let the burst settle, then send a single ping.
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(800)) => break,
+                    next = events.recv() => match next {
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => return,
+                    },
+                }
+            }
+            let sent = client
+                .post(&url)
+                .bearer_auth(&token)
+                .json(&serde_json::json!({ "node": node }))
+                .timeout(std::time::Duration::from_secs(5))
+                .send()
+                .await;
+            if let Err(err) = sent {
+                tracing::warn!("could not push activity to {url}: {err}");
+            }
+        }
+    });
+}
+
 impl Default for EventBus {
     fn default() -> Self {
         Self::new()

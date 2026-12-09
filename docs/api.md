@@ -62,6 +62,7 @@ Errors use the usual status codes with a JSON body:
 | Method | Path | Description |
 | --- | --- | --- |
 | `ANY` | `/remote/{node}/api/{*path}` | Forwards to the node's hub, injecting its token server-side (SSE included). |
+| `POST` | `/node/push` | Node-initiated activity push (outside hub-token auth). Headers: `Authorization: Bearer <node token>`; body: `{ "node": "name" }`. The master validates it against its node registry and re-emits `node.changed` on its SSE stream. `202` on success. |
 
 ## Events
 

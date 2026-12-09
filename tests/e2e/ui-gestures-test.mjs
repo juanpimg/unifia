@@ -119,9 +119,14 @@ try {
     const el = document.querySelector('.pull-indicator:not([hidden])');
     return el ? el.textContent : '';
   })()`);
-  check('pulling down shows the refresh hint', pulled === 'Release to refresh', pulled);
+  check('pulling down shows the refresh hint', /^(Release to refresh|Suelta para actualizar)$/.test(pulled), pulled);
   await evaluate(`__touch(document.getElementById('session-list'), 'touchend', 190, 300)`);
-  await sleep(1200);
+  // The refresh is a real session reload (dsh scan included): wait for it.
+  for (let i = 0; i < 40; i += 1) {
+    const hidden = await evaluate(`[...document.querySelectorAll('.pull-indicator')].every((el) => el.hidden)`);
+    if (hidden) break;
+    await sleep(250);
+  }
   const refresh = await evaluate(`({
     fetches: window.__sessionFetches,
     indicatorHidden: [...document.querySelectorAll('.pull-indicator')].every((el) => el.hidden),
@@ -141,6 +146,18 @@ try {
   await evaluate(`__touch(document.getElementById('drawer'), 'touchend', 190, 405)`);
   await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'true'`, 5000, 'drawer closed by swipe');
   check('swipe left closes the drawer', true);
+
+  // 5. The #machines hash opens the machines panel on a fresh load (tray link).
+  await send('Page.navigate', { url: 'about:blank' });
+  await sleep(300);
+  await send('Page.navigate', { url: `${APP_URL}#machines` });
+  await waitFor(
+    `(() => { const d = document.getElementById('processes-dialog'); return Boolean(d && d.open); })()`,
+    30000,
+    'machines dialog from the hash'
+  );
+  check('the #machines hash opens the machines panel', true);
+  await evaluate(`document.getElementById('processes-close').click()`);
 
   check('no runtime exceptions', exceptions.length === 0, exceptions.join('; '));
 

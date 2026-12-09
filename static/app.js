@@ -473,6 +473,17 @@
     }
   }
 
+  let nodeRefreshTimer = null;
+
+  /// Coalesce bursts of node activity into one list refresh.
+  function scheduleSessionsRefresh() {
+    if (nodeRefreshTimer) return;
+    nodeRefreshTimer = window.setTimeout(() => {
+      nodeRefreshTimer = null;
+      loadSessions();
+    }, 400);
+  }
+
   async function loadSessions({ announce = false } = {}) {
     const token = ++store.sessionsToken;
     store.sessionsLoading = true;
@@ -3888,6 +3899,9 @@
         break;
       case 'session.updated':
         handleSessionUpdated(event);
+        break;
+      case 'node.changed':
+        scheduleSessionsRefresh();
         break;
       case 'error':
         handleStreamError(event);

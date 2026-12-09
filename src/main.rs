@@ -56,6 +56,17 @@ async fn main() -> anyhow::Result<()> {
     let reader = Arc::new(DshReader::new(config.dsh_home.clone()));
     let runner = Arc::new(DshRunner::new(config.dsh_home.clone()));
 
+    if let Some(upstream) = config.upstream.clone() {
+        match config.access_token.clone() {
+            Some(token) => {
+                events::spawn_upstream_relay(upstream, config.node_name.clone(), token, &bus);
+            }
+            None => tracing::warn!(
+                "UNIFIA_UPSTREAM is set but access is disabled: no token to push with"
+            ),
+        }
+    }
+
     let dsh_version = {
         let reader = reader.clone();
         tokio::task::spawn_blocking(move || reader.version())

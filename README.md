@@ -82,6 +82,9 @@ full walkthrough and a ready-to-paste agent prompt.
 | `UNIFIA_OPENCODE_BIN` | `opencode` | OpenCode CLI to supervise if no service is running |
 | `UNIFIA_DSH_BIN` | `dsh` | dsh CLI |
 | `DSH_HOME` | `~/.dsh` | dsh home directory |
+| `UNIFIA_NODES` | unset | Joined machines as `name=url\|token,…` (or `~/.config/unifia/nodes.json`) |
+| `UNIFIA_UPSTREAM` | unset | Master hub this node pushes activity notifications to |
+| `UNIFIA_NODE_NAME` | hostname | Name this node announces when pushing |
 | `RUST_LOG` | `unifia=info,warn` | Log filter |
 
 > Security: access is protected with a token by default (see `unifia qr`, which

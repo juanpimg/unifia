@@ -11,6 +11,8 @@ All notable changes to Unifia are documented here. The format follows
   (`unifia join`), proxy their API (including SSE) and merge every machine's
   sessions into one labelled list, with a Machines panel to add or remove
   nodes from the UI.
+- Nodes can push activity notifications to the master (`UNIFIA_UPSTREAM`), so
+  every UI refreshes promptly without polling.
 - Rename, archive and delete OpenCode sessions from the header menu.
 - Recent sessions on the home screen, one tap to reopen them.
 - Touch gestures: pull-to-refresh on the session list and messages, edge

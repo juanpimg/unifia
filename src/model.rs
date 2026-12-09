@@ -331,6 +331,9 @@ pub enum HubEvent {
         output_tokens: u64,
         reasoning_tokens: u64,
     },
+    /// A joined node reported activity; the UI should refresh its sessions.
+    #[serde(rename = "node.changed", rename_all = "camelCase")]
+    NodeChanged { server: String },
     #[serde(rename = "error", rename_all = "camelCase")]
     Error {
         harness: String,

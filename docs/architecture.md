@@ -55,7 +55,11 @@ shape, so the UI never needs to know which harness produced a row.
 
 Every Unifia instance is a hub. A master registers other hubs as nodes
 (name, URL, token) and proxies `/remote/{node}/api/*` to them, injecting the
-node token server-side; SSE streams pass through unchanged. The session list
+node token server-side; SSE streams pass through unchanged. Nodes can also
+push: with `UNIFIA_UPSTREAM` set, a node watches its own event bus and posts a
+throttled ping to the master's `/node/push`, authenticated with its own token;
+the master re-emits `node.changed` so every connected UI refreshes promptly
+without polling the node. The session list
 merges every node's sessions and tags each row with its machine, so one phone
 can see and drive every machine on the tailnet. The node's token is stored
 with mode 0600 and never returned by the API.

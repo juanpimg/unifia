@@ -118,6 +118,17 @@ impl Nodes {
             .collect()
     }
 
+    /// Validate an inbound push from a node: the registry token must match.
+    /// Returns the canonical node name on success.
+    pub fn authorize(&self, name: &str, token: &str) -> Option<String> {
+        if token.is_empty() {
+            return None;
+        }
+        let entries = self.entries.lock().expect("nodes poisoned");
+        let node = entries.get(&normalize_name(name))?;
+        (node.token == token).then(|| node.name.clone())
+    }
+
     pub fn get(&self, name: &str) -> Option<NodeConfig> {
         self.entries
             .lock()
@@ -255,6 +266,26 @@ mod tests {
         let reloaded = Nodes::load(path).unwrap();
         assert!(reloaded.list().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn authorizes_pushes_with_the_registered_node_token() {
+        let path =
+            std::env::temp_dir().join(format!("unifia-auth-{}/nodes.json", std::process::id()));
+        let nodes = Nodes::load(path.clone()).unwrap();
+        nodes.entries.lock().unwrap().insert(
+            "jp-2".to_string(),
+            NodeConfig {
+                name: "jp-2".into(),
+                url: "http://n:3000".into(),
+                token: "secret".into(),
+            },
+        );
+        assert_eq!(nodes.authorize("JP 2", "secret").as_deref(), Some("jp-2"));
+        assert_eq!(nodes.authorize("jp-2", "wrong"), None);
+        assert_eq!(nodes.authorize("jp-2", ""), None);
+        assert_eq!(nodes.authorize("unknown", "secret"), None);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

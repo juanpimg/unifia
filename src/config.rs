@@ -20,6 +20,10 @@ pub struct Config {
     pub tls_key: Option<PathBuf>,
     /// Spawn a private `dsh web` host instead of using the running one.
     pub dsh_host: bool,
+    /// Master hub to push activity notifications to (`UNIFIA_UPSTREAM`).
+    pub upstream: Option<String>,
+    /// Name this node announces when pushing (`UNIFIA_NODE_NAME`, default hostname).
+    pub node_name: String,
 }
 
 fn home() -> PathBuf {
@@ -128,6 +132,23 @@ impl Config {
             tls_cert: std::env::var_os("UNIFIA_TLS_CERT").map(PathBuf::from),
             tls_key: std::env::var_os("UNIFIA_TLS_KEY").map(PathBuf::from),
             dsh_host: truthy("UNIFIA_DSH_HOST"),
+            upstream: std::env::var("UNIFIA_UPSTREAM")
+                .ok()
+                .map(|url| url.trim().trim_end_matches('/').to_string())
+                .filter(|url| !url.is_empty()),
+            node_name: crate::nodes::normalize_name(
+                &std::env::var("UNIFIA_NODE_NAME").unwrap_or_else(|_| hostname()),
+            ),
         }
     }
+}
+
+/// Best-effort machine name for node announcements.
+fn hostname() -> String {
+    std::fs::read_to_string("/etc/hostname")
+        .map(|name| name.trim().to_string())
+        .ok()
+        .filter(|name| !name.is_empty())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_else(|| "unifia-node".to_string())
 }
