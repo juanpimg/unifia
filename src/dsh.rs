@@ -826,6 +826,11 @@ fn read_detail(
     let mut project = String::new();
     let mut messages: Vec<Message> = Vec::new();
     let mut tool_index: HashMap<String, (usize, usize)> = HashMap::new();
+    // Rolling window: only `before + limit` messages are kept while parsing,
+    // so a huge session log never materialises fully in memory.
+    let capacity = limit.map(|limit| before + limit);
+    let mut dropped = 0usize;
+    let mut dropped_calls: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut goal: Option<GoalState> = None;
     let mut todos: Vec<TodoItem> = Vec::new();
     let mut seq = 0i64;
@@ -935,6 +940,7 @@ fn read_detail(
                             }
                         }
                     }
+                    None if dropped_calls.contains(&call_id) => {}
                     None => messages.push(Message {
                         id: msg["id"]
                             .as_str()
@@ -983,6 +989,23 @@ fn read_detail(
             "turn/start" => todos.clear(),
             _ => {}
         }
+        if let Some(capacity) = capacity {
+            while messages.len() > capacity {
+                messages.remove(0);
+                dropped += 1;
+                let mut gone = Vec::new();
+                tool_index.retain(|call_id, (index, _)| {
+                    if *index == 0 {
+                        gone.push(call_id.clone());
+                        false
+                    } else {
+                        *index -= 1;
+                        true
+                    }
+                });
+                dropped_calls.extend(gone);
+            }
+        }
     }
     if header.is_null() {
         return Err(anyhow!("empty session log"));
@@ -992,12 +1015,16 @@ fn read_detail(
     }
     let meta = std::fs::metadata(path)?;
     // Window from the end: `before` messages are skipped from the tail.
-    let total = messages.len();
+    let total = dropped + messages.len();
     let end = total.saturating_sub(before);
     let start = limit.map(|limit| end.saturating_sub(limit)).unwrap_or(0);
     let window_len = end - start;
     let next_before = (start > 0).then(|| (before + window_len).to_string());
-    let messages: Vec<Message> = messages.into_iter().skip(start).take(window_len).collect();
+    let messages: Vec<Message> = messages
+        .into_iter()
+        .skip(start - dropped)
+        .take(window_len)
+        .collect();
     Ok(SessionDetail {
         session: SessionSummary {
             id: session_id.to_string(),
@@ -1229,6 +1256,40 @@ mod tests {
         assert_eq!(second.len(), 1);
         assert_eq!(second[0].1.summary.id, "session-1");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn windows_the_detail_without_keeping_every_message() {
+        let header = json!({"type": "session", "version": 4, "id": "s-1", "createdAt": 1, "cwd": "/tmp"});
+        let mut lines = vec![header];
+        // An early tool call whose result only arrives at the very end: once the
+        // call falls out of the window the result must not surface on its own.
+        lines.push(json!({"type": "assistant/message", "seq": 1, "time": 1, "data": {"message": {
+            "id": "a-1", "content": [{"type": "tool-call", "id": "call_1", "name": "bash", "input": {}}]}}}));
+        for i in 0..10 {
+            lines.push(json!({"type": "user/message", "seq": 2 + i, "time": 2 + i, "data": {
+                "id": format!("m-{i}"), "content": [{"type": "text", "text": format!("hola {i}")}]}}));
+        }
+        lines.push(json!({"type": "tool/result", "seq": 20, "time": 20, "data": {"message": {
+            "id": "t-1", "toolCallId": "call_1", "content": [{"type": "text", "text": "done"}]}}}));
+        let path = write_log(&lines);
+
+        let last = read_detail(&path, "s-1", Some(3), 0).unwrap();
+        let ids: Vec<_> = last.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m-7", "m-8", "m-9"], "the tail window keeps only 3 messages");
+        assert_eq!(last.next_before.as_deref(), Some("3"));
+        assert!(last.has_more);
+
+        let middle = read_detail(&path, "s-1", Some(3), 3).unwrap();
+        let ids: Vec<_> = middle.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m-4", "m-5", "m-6"]);
+        assert_eq!(middle.next_before.as_deref(), Some("6"));
+
+        let all = read_detail(&path, "s-1", None, 0).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(all.messages.len(), 11);
+        assert!(!all.has_more);
+        assert!(all.next_before.is_none());
     }
 
     #[test]
