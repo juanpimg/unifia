@@ -1740,12 +1740,12 @@ svg {
 }
 
 .message__action {
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
   color: var(--faint);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .message__action:active {
@@ -3268,7 +3268,7 @@ body.drawer-open .drawer {
 
 .drawer-view {
   flex: 1 1 auto;
-  min-height: 36px;
+  min-height: 40px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--muted);
@@ -3440,8 +3440,8 @@ body.drawer-open .drawer {
 
 .machine-row__remove {
   flex: 0 0 auto;
-  min-width: 32px;
-  min-height: 30px;
+  min-width: 36px;
+  min-height: 36px;
   border: 1px solid var(--border);
   border-radius: 7px;
   color: var(--danger);
@@ -3694,7 +3694,7 @@ body.drawer-open .drawer {
 
 .diff-mode {
   flex: 1 1 0;
-  min-height: 34px;
+  min-height: 40px;
   border-radius: 7px;
   color: var(--muted);
   font-size: 12px;
@@ -3748,7 +3748,7 @@ body.drawer-open .drawer {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -3856,8 +3856,8 @@ body.drawer-open .drawer {
 
 .worktree-row__remove {
   flex: 0 0 auto;
-  min-width: 32px;
-  min-height: 30px;
+  min-width: 36px;
+  min-height: 36px;
   border: 1px solid var(--border);
   border-radius: 7px;
   color: var(--danger);
@@ -3967,4 +3967,16 @@ body.drawer-open .drawer {
 
 .terminal-open {
   margin-bottom: 4px;
+}
+
+/* Honour reduced motion everywhere, including future animations. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
