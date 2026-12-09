@@ -83,6 +83,7 @@
     forms: [],
     notifications: false,
     server: 'local',
+    chatSearch: { matches: [], index: 0 },
     /// name -> { online, at }: short-lived, refreshed on demand or by push.
     nodeStatus: {},
     nodes: [],
@@ -309,6 +310,13 @@
     ui.modelError = document.getElementById('model-error');
     ui.modelClose = document.getElementById('model-close');
     ui.powerBtn = document.getElementById('power-btn');
+    ui.chatSearchBtn = document.getElementById('chat-search-btn');
+    ui.chatSearch = document.getElementById('chat-search');
+    ui.chatSearchInput = document.getElementById('chat-search-input');
+    ui.chatSearchCount = document.getElementById('chat-search-count');
+    ui.chatSearchPrev = document.getElementById('chat-search-prev');
+    ui.chatSearchNext = document.getElementById('chat-search-next');
+    ui.chatSearchClose = document.getElementById('chat-search-close');
     ui.sessionMenuBtn = document.getElementById('session-menu-btn');
     ui.headerMenu = document.getElementById('header-menu');
     ui.processesDialog = document.getElementById('processes-dialog');
@@ -1098,6 +1106,8 @@
     document.title = active ? `${title} · ${APP_TITLE}` : APP_TITLE;
     ui.sessionMenuBtn.hidden = !(active && active.harness === 'opencode');
     if (ui.sessionMenuBtn.hidden) closeSessionMenu();
+    ui.chatSearchBtn.hidden = !active;
+    if (!active && !ui.chatSearch.hidden) closeChatSearch();
     const badgeServer = (active && active.server) || store.server || 'local';
     ui.serverBadge.hidden = badgeServer === 'local';
     ui.serverBadge.textContent = badgeServer === 'local' ? '' : badgeServer;
@@ -1191,6 +1201,7 @@
   async function openSession(session, { focusComposer = false } = {}) {
     if (!session) return;
     closeDrawer();
+    if (!ui.chatSearch.hidden) closeChatSearch();
     store.active = { ...session };
     store.messages = [];
     store.messageError = null;
@@ -1252,6 +1263,7 @@
       renderLoadEarlier();
       renderDock();
       renderComposer();
+      if (!ui.chatSearch.hidden) updateChatSearch();
     } catch (error) {
       if (token !== store.detailToken) return;
       if (!store.active || sessionKey(store.active) !== key) return;
@@ -2085,6 +2097,75 @@
     } catch (error) {
       showToast(error.message, 'error');
     }
+  }
+
+  // ---- In-conversation search ----
+
+  function messageSearchText(message) {
+    return (message.parts || [])
+      .filter((part) => part && part.type === 'text')
+      .map((part) => part.text || '')
+      .join('\n');
+  }
+
+  function chatSearchMatches() {
+    const query = ui.chatSearchInput.value.trim().toLowerCase();
+    if (!query) return [];
+    // One match per message: the point is to jump to the message.
+    return store.messages
+      .filter((message) => messageSearchText(message).toLowerCase().includes(query))
+      .map((message) => ({ messageId: message.id }));
+  }
+
+  function clearSearchHits() {
+    for (const element of ui.messages.querySelectorAll('.is-search-hit')) {
+      element.classList.remove('is-search-hit');
+    }
+  }
+
+  function updateChatSearch() {
+    const matches = chatSearchMatches();
+    store.chatSearch.matches = matches;
+    if (store.chatSearch.index >= matches.length) store.chatSearch.index = Math.max(0, matches.length - 1);
+    clearSearchHits();
+    const current = matches[store.chatSearch.index];
+    if (current) {
+      const element = [...ui.messages.querySelectorAll('[data-message-id]')].find(
+        (node) => node.dataset.messageId === current.messageId
+      );
+      if (element) {
+        element.classList.add('is-search-hit');
+        element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
+    ui.chatSearchCount.textContent = matches.length
+      ? `${store.chatSearch.index + 1}/${matches.length}`
+      : ui.chatSearchInput.value.trim()
+        ? '0/0'
+        : '';
+  }
+
+  function openChatSearch() {
+    if (!store.active) return;
+    ui.chatSearch.hidden = false;
+    ui.chatSearchInput.focus();
+    ui.chatSearchInput.select();
+    updateChatSearch();
+  }
+
+  function closeChatSearch() {
+    ui.chatSearch.hidden = true;
+    ui.chatSearchInput.value = '';
+    ui.chatSearchCount.textContent = '';
+    store.chatSearch = { matches: [], index: 0 };
+    clearSearchHits();
+  }
+
+  function stepChatSearch(delta) {
+    const count = store.chatSearch.matches.length;
+    if (!count) return;
+    store.chatSearch.index = (store.chatSearch.index + delta + count) % count;
+    updateChatSearch();
   }
 
   // ---- Harness processes ----
@@ -4375,6 +4456,27 @@
       if (ui.modelDialog.open) ui.modelDialog.close();
     });
     ui.modelSearch.addEventListener('input', renderModelList);
+    ui.chatSearchBtn.addEventListener('click', openChatSearch);
+    ui.chatSearchClose.addEventListener('click', () => {
+      closeChatSearch();
+      ui.chatSearchBtn.focus();
+    });
+    ui.chatSearchPrev.addEventListener('click', () => stepChatSearch(-1));
+    ui.chatSearchNext.addEventListener('click', () => stepChatSearch(1));
+    ui.chatSearchInput.addEventListener('input', () => {
+      store.chatSearch.index = 0;
+      updateChatSearch();
+    });
+    ui.chatSearchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        stepChatSearch(event.shiftKey ? -1 : 1);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        closeChatSearch();
+        ui.chatSearchBtn.focus();
+      }
+    });
     ui.sessionMenuBtn.addEventListener('click', () => {
       const open = ui.headerMenu.hidden;
       ui.headerMenu.hidden = !open;
@@ -4553,6 +4655,11 @@
     });
 
     document.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'f' && store.active) {
+        event.preventDefault();
+        openChatSearch();
+        return;
+      }
       if (event.key === 'Escape') {
         if (ui.newSessionDialog.open) return;
         // Close the topmost layer first: dock popovers, command menu, drawer.

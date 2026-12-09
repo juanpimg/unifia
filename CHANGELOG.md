@@ -18,6 +18,8 @@ All notable changes to Unifia are documented here. The format follows
 - Touch gestures: pull-to-refresh on the session list and messages, edge
   swipe to open the drawer and swipe left to close it.
 - English/Spanish UI with a language selector in the drawer.
+- In-conversation search (Ctrl+F): jump between matching messages with
+  previous/next and Escape to close.
 - Desktop tray icon (`unifia tray`) to open the hub, show the phone QR,
   jump to machines and stop or restart the service.
 - Landing page (`docs/index.html`) and full architecture/API documentation.

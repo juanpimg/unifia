@@ -3521,3 +3521,40 @@ body.drawer-open .drawer {
   font-size: 11px;
   font-weight: 700;
 }
+
+/* In-conversation search */
+.chat-search {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.chat-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.chat-search__count {
+  flex: 0 0 auto;
+  min-width: 34px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+}
+
+.message.is-search-hit {
+  outline: 2px solid var(--warn);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
