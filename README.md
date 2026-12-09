@@ -93,6 +93,8 @@ and a ready-to-paste agent prompt.
 | `UNIFIA_DSH_BIN` | `dsh` | dsh CLI |
 | `DSH_HOME` | `~/.dsh` | dsh home directory |
 | `UNIFIA_NODES` | unset | Joined machines as `name=url\|token,…` (or `~/.config/unifia/nodes.json`) |
+| `UNIFIA_NODES_CA` | unset | Extra CA certificate(s) for HTTPS nodes (comma or colon separated PEM paths) |
+| `UNIFIA_NODES_INSECURE` | unset | `1` skips node certificate verification (last resort) |
 | `UNIFIA_UPSTREAM` | unset | Master hub this node pushes activity notifications to |
 | `UNIFIA_NODE_NAME` | hostname | Name this node announces when pushing |
 | `RUST_LOG` | `unifia=info,warn` | Log filter |
@@ -183,6 +185,7 @@ directory (and the `dsh`/`opencode` CLIs) if you want it to drive the harnesses.
 ```sh
 cargo test                          # Rust unit tests
 node --test tests/frontend/*.test.mjs   # frontend helper and i18n tests
+cargo llvm-cov --summary-only        # line coverage (CI enforces a floor)
 cargo clippy --all-targets -- -D warnings
 tests/e2e/run.sh                    # browser suites against a running hub (see tests/e2e/README.md)
 ```

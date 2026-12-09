@@ -80,6 +80,22 @@ under `/root/...` accordingly.
 
 ## Reverse proxy
 
+### TLS between hubs
+
+When nodes speak HTTPS, the master validates their certificates against the
+system trust store. For a private CA (mkcert, a Tailscale cert, your own CA)
+point `UNIFIA_NODES_CA` at the CA bundle - it accepts comma or colon separated
+PEM files. Only as a last resort, `UNIFIA_NODES_INSECURE=1` disables the check
+(the node token would then be exposed to anyone on the path):
+
+```sh
+# on the master unit
+Environment=UNIFIA_NODES_CA=%h/.config/unifia/ca.pem
+```
+
+Nodes are registered with their `https://` URL as usual
+(`unifia join https://name.tailnet.ts.net:3000 --token ...`).
+
 Terminate TLS in the hub itself with `UNIFIA_TLS_CERT` / `UNIFIA_TLS_KEY` (both
 or neither), or put Caddy/Nginx in front. A proxy must not buffer the SSE
 stream at `/api/events`.

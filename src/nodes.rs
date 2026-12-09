@@ -53,6 +53,16 @@ pub fn normalize_name(name: &str) -> String {
     }
 }
 
+/// CA bundle paths from `UNIFIA_NODES_CA` (comma or colon separated).
+fn ca_paths(value: &str) -> Vec<String> {
+    value
+        .split([',', ':'])
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn parse_env_nodes(value: &str) -> Vec<NodeConfig> {
     value
         .split(',')
@@ -91,10 +101,26 @@ impl Nodes {
                 entries.insert(node.name.clone(), node);
             }
         }
-        let http = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .build()
-            .context("building the node HTTP client")?;
+        let mut builder =
+            reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(5));
+        // Nodes may serve HTTPS with a private CA (Tailscale, mkcert, a
+        // self-signed certificate…).
+        if let Ok(ca) = std::env::var("UNIFIA_NODES_CA") {
+            for path in ca_paths(&ca) {
+                let pem =
+                    std::fs::read(&path).with_context(|| format!("reading the node CA {path}"))?;
+                let cert = reqwest::Certificate::from_pem(&pem)
+                    .with_context(|| format!("parsing the node CA {path}"))?;
+                builder = builder.add_root_certificate(cert);
+            }
+        }
+        if std::env::var("UNIFIA_NODES_INSECURE")
+            .is_ok_and(|value| !value.is_empty() && value != "0" && value != "false")
+        {
+            tracing::warn!("UNIFIA_NODES_INSECURE: node certificates are not verified");
+            builder = builder.danger_accept_invalid_certs(true);
+        }
+        let http = builder.build().context("building the node HTTP client")?;
         Ok(Self {
             path,
             entries: Mutex::new(entries),
@@ -234,6 +260,16 @@ mod tests {
         assert_eq!(normalize_name("  JP 3 "), "jp-3");
         assert_eq!(normalize_name(""), "node");
         assert_eq!(normalize_name("a/very/long/../../name"), "a-very-long-name");
+    }
+
+    #[test]
+    fn parses_ca_paths() {
+        assert_eq!(
+            ca_paths("/etc/ssl/a.pem, /etc/ssl/b.pem"),
+            ["/etc/ssl/a.pem", "/etc/ssl/b.pem"]
+        );
+        assert_eq!(ca_paths("/a.pem:/b.pem"), ["/a.pem", "/b.pem"]);
+        assert!(ca_paths(" , ").is_empty());
     }
 
     #[test]

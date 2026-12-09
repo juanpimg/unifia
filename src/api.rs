@@ -1377,10 +1377,9 @@ async fn proxy_node(
     if !body.is_empty() {
         request = request.body(body);
     }
-    let upstream = request
-        .send()
-        .await
-        .map_err(|err| AppError::bad_gateway(format!("node '{node}' unreachable: {err}")))?;
+    let upstream = request.send().await.map_err(|err| {
+        AppError::bad_gateway(format!("node '{node}' unreachable: {}", error_chain(&err)))
+    })?;
     let status = upstream.status();
     let content_type = upstream
         .headers()
@@ -1693,6 +1692,18 @@ async fn reply_permission(
         .reply_permission(&id, &request_id, &body.decision)
         .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// `Display` plus every source in the chain (reqwest hides the real cause).
+fn error_chain(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        out.push_str(": ");
+        out.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    out
 }
 
 #[derive(Deserialize)]

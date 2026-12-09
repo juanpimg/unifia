@@ -20,6 +20,11 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests
         run: cargo test
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Coverage
+        run: |
+          rustup component add llvm-tools-preview
+          cargo llvm-cov --summary-only --fail-under-lines 25
 
   frontend:
     runs-on: ubuntu-latest
