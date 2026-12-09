@@ -20,7 +20,7 @@ qrcodegen = "1.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "signal", "time", "sync", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
@@ -36,3 +36,6 @@ tokio-tungstenite = "0.30.0"
 lto = "fat"
 codegen-units = 1
 strip = true
+# Unwinding metadata is a big chunk of a Rust binary and the hub has no
+# recovery path after a panic: abort instead.
+panic = "abort"

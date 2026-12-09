@@ -79,8 +79,10 @@ with mode 0600 and never returned by the API.
   (order kept, per-file cache by mtime+size) and the detail parser keeps only
   the requested window (`before + limit`) in memory.
 - Sessions are sorted running-first and capped (`limit`, default 200).
-- Idle footprint is about 10 MB RSS; the release profile uses fat LTO,
-  one codegen unit and stripped symbols.
+- Idle footprint is about 16 MB RSS with an 8.8 MB binary; the release
+  profile uses fat LTO, one codegen unit, `panic = "abort"` and stripped
+  symbols. glibc arenas are capped at two in the unit, so bursts settle around
+  50 MB instead of 60.
 
 ## Frontend
 

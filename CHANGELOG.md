@@ -42,6 +42,9 @@ All notable changes to Unifia are documented here. The format follows
   Nix flake; release notes are now extracted from this changelog.
 
 ### Changed
+- Smaller binary (8.8 MB: panic=abort plus only the tokio features in use)
+  and lower post-burst memory (MALLOC_ARENA_MAX=2 in the unit: 59 -> 51 MB on
+  the running service, 41 MB on an isolated instance).
 - Nodes can be reached over HTTPS with a private CA (`UNIFIA_NODES_CA`) or,
   explicitly, without verification (`UNIFIA_NODES_INSECURE`); the proxy error
   now includes the full cause chain. Verified with a real CA + server

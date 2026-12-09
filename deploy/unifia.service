@@ -8,6 +8,9 @@ Type=simple
 WorkingDirectory=%h/Escritorio/Proyectos/UNIFIA
 ExecStart=%h/.local/bin/unifia
 Environment=UNIFIA_PORT=3000
+# glibc keeps one arena per thread by default, which pins the RSS after
+# bursts (measured 59 MB vs 41 MB with two arenas). The hub is I/O bound.
+Environment=MALLOC_ARENA_MAX=2
 # Environment=UNIFIA_TOKEN=change-me
 Restart=on-failure
 RestartSec=3
