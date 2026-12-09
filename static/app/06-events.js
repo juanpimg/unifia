@@ -745,6 +745,7 @@
       applyI18n();
       renderDrawer();
       renderHeader();
+      renderDock();
       renderComposer();
     });
     ui.machinesList.addEventListener('click', (event) => {

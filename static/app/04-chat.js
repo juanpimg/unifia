@@ -530,12 +530,25 @@
     const isDsh = store.active && store.active.harness === 'dsh';
     const phase = goal.phase || 'active';
     const armed = goal.activation === 'armed';
-    const phaseText = isDsh ? `${phase}${goal.activation ? ` · ${goal.activation}` : ''}` : phase;
-    ui.goalPhase.textContent = live ? phaseText : `${phase} · read-only`;
+    const done = phase === 'complete' || phase === 'completed';
+    const phaseKey = {
+      active: 'goal.phaseActive',
+      paused: 'goal.phasePaused',
+      blocked: 'goal.phaseBlocked',
+      complete: 'goal.phaseComplete',
+      completed: 'goal.phaseComplete',
+    }[phase];
+    const phaseLabel = phaseKey ? t(phaseKey) : phase;
+    const activation = isDsh && goal.activation ? ` · ${goal.activation}` : '';
+    ui.goalPhase.textContent = live ? `${phaseLabel}${activation}` : `${phaseLabel} · read-only`;
     ui.goalPhase.dataset.phase = phase;
     ui.goalPhase.title = store.goal.detail || '';
+    // The whole objective, wrapped (the card scrolls when it is long).
     ui.goalObjective.textContent = goal.objective || '';
-    ui.goalObjective.title = goal.objective || '';
+    ui.goalToggle.dataset.phase = phase;
+    ui.goalLabel.textContent = done ? t('goal.achieved') : t('dock.goal');
+    ui.goalIconClock.hidden = done;
+    ui.goalIconCheck.hidden = !done;
     ui.goalRounds.textContent =
       goal.maxGoalRounds !== undefined && goal.maxGoalRounds !== null
         ? `${goal.roundsStarted || 0}/${goal.maxGoalRounds}`

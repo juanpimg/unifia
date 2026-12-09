@@ -31,6 +31,9 @@ All notable changes to Unifia are documented here. The format follows
 - `unifia token` prints the access token and `--rotate` stores a fresh one.
 - Context panel in the dock: prompt, output and cache tokens, cost and the
   remaining context window (using the model's real context limit).
+- Goal card restyled after OpenCode's: the full objective wraps (and scrolls when
+  long), the phase is translated with its rounds, and a completed goal shows as
+  a green "Goal achieved" pill.
 - Optional light theme with a persisted toggle in the drawer; the palette is a
   full token override and the axe audit runs in both themes.
 - Service worker that keeps the app shell available offline (network-first,

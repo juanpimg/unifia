@@ -117,8 +117,9 @@
             <span id="subagents-label">Subagents</span>
           </button>
           <button class="dock-pill" id="goal-toggle" type="button" aria-expanded="false" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/></svg>
-            <span data-i18n="dock.goal">Goal</span>
+            <svg class="goal-icon" id="goal-icon-clock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/></svg>
+            <svg class="goal-icon" id="goal-icon-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+            <span id="goal-label" data-i18n="dock.goal">Goal</span>
             <span class="dock-pill__dot" id="goal-dot" aria-hidden="true" hidden></span>
           </button>
           <button class="dock-pill" id="goal-add" type="button" hidden>+ Goal</button>
@@ -155,10 +156,10 @@
           <dl class="context-stats" id="context-stats"></dl>
         </div>
 
-        <div class="dock-pop" id="goal-popover" role="dialog" aria-label="Goal" hidden>
-          <div class="goal-bar__row">
+        <div class="dock-pop dock-pop--goal" id="goal-popover" role="dialog" aria-label="Goal" hidden>
+          <p class="goal-card__objective" id="goal-objective"></p>
+          <div class="goal-card__meta">
             <span class="goal-bar__phase" id="goal-phase">active</span>
-            <span class="goal-bar__objective" id="goal-objective"></span>
             <span class="goal-bar__rounds" id="goal-rounds"></span>
           </div>
           <div class="goal-bar__actions" id="goal-actions">

@@ -365,6 +365,9 @@
     ui.goalObjective = document.getElementById('goal-objective');
     ui.goalRounds = document.getElementById('goal-rounds');
     ui.goalActions = document.getElementById('goal-actions');
+    ui.goalLabel = document.getElementById('goal-label');
+    ui.goalIconClock = document.getElementById('goal-icon-clock');
+    ui.goalIconCheck = document.getElementById('goal-icon-check');
     ui.goalAdd = document.getElementById('goal-add');
     ui.goalDialog = document.getElementById('goal-dialog');
     ui.goalForm = document.getElementById('goal-form');

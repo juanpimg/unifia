@@ -1991,11 +1991,27 @@ svg {
   font-size: 12px;
 }
 
-.goal-bar__row {
+.dock-pop--goal {
+  width: min(380px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.goal-card__objective {
+  margin: 0 0 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.goal-card__meta {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  margin-bottom: 10px;
 }
 
 .goal-bar__phase {
@@ -2021,16 +2037,6 @@ svg {
 
 .goal-bar__phase[data-phase="complete"] {
   color: var(--faint);
-}
-
-.goal-bar__objective {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .goal-bar__rounds {
@@ -3979,4 +3985,15 @@ body.drawer-open .drawer {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Goal pill states */
+#goal-toggle[data-phase="complete"],
+#goal-toggle[data-phase="completed"] {
+  color: var(--ok);
+}
+
+#goal-toggle[data-phase="complete"] .dock-pill__dot,
+#goal-toggle[data-phase="completed"] .dock-pill__dot {
+  background: var(--ok);
 }
