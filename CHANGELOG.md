@@ -45,6 +45,7 @@ All notable changes to Unifia are documented here. The format follows
   now includes the full cause chain. Verified with a real CA + server
   certificate: proxying works with the CA and is rejected without it.
 - CI measures line coverage with cargo-llvm-cov and fails under 25%.
+- `src/api.rs` split into `api/` modules (core, sessions, models, system).
 - dsh session logs are scanned in parallel and parsed as a bounded window,
   so huge logs no longer materialise fully in memory.
 - Shared frontend helpers live in `static/lib.js` with Node unit tests.
