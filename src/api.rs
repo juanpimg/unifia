@@ -140,6 +140,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/i18n.js", get(i18n_js))
         .route("/manifest.webmanifest", get(manifest))
         .route("/icon.svg", get(icon))
+        .route("/sw.js", get(service_worker))
         .layer(middleware::from_fn(security_headers))
         .layer(middleware::from_fn_with_state(state.clone(), auth))
         .fallback(fallback);
@@ -1707,6 +1708,17 @@ async fn icon(headers: HeaderMap) -> Response {
         &headers,
         "image/svg+xml",
         include_str!("../static/icon.svg"),
+    )
+}
+
+/// The service worker itself: never cached, so updates are picked up.
+async fn service_worker() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../static/sw.js"),
     )
 }
 

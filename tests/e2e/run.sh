@@ -20,7 +20,7 @@ curl -fsS -o /dev/null "$PROBE" || { echo "Unifia is not reachable at $BASE (tok
 
 mkdir -p /tmp/unifia-e2e
 status=0
-for suite in ui-dock-test ui-goal-test ui-image-test ui-effort-test ui-oc-goal-test ui-extras-test ui-nodes-test; do
+for suite in ui-dock-test ui-goal-test ui-image-test ui-effort-test ui-oc-goal-test ui-extras-test ui-nodes-test ui-gestures-test ui-pwa-test; do
   echo "=== $suite"
   UNIFIA_BASE="$BASE" CHROME_BIN="$CHROME" "$NODE" "$suite.mjs" || status=1
 done

@@ -24,6 +24,8 @@ All notable changes to Unifia are documented here. The format follows
   remaining context window (using the model's real context limit).
 - Optional light theme with a persisted toggle in the drawer; the palette is a
   full token override and the axe audit runs in both themes.
+- Service worker that keeps the app shell available offline (network-first,
+  the API is never cached) with a PWA E2E suite.
 - Desktop tray icon (`unifia tray`) to open the hub, show the phone QR,
   jump to machines and stop or restart the service.
 - Landing page (`docs/index.html`) and full architecture/API documentation.

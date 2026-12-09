@@ -78,3 +78,4 @@ Errors use the usual status codes with a JSON body:
 | `/` | The single-page app. |
 | `/app.css`, `/app.js` | Frontend styles and logic (embedded in the binary). |
 | `/manifest.webmanifest`, `/icon.svg` | PWA manifest and icon. |
+| `/sw.js` | Service worker (served uncached; network-first shell cache). |

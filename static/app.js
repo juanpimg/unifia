@@ -388,6 +388,9 @@
     loadProjects();
     loadSessions();
     setInterval(refreshRelativeTimes, 60_000);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
     if (location.hash === '#machines') {
       history.replaceState(null, '', location.pathname + location.search);
       openProcesses();
