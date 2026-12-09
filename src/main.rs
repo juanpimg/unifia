@@ -28,10 +28,11 @@ async fn main() -> anyhow::Result<()> {
         Some("qr") => return qr::run(&args[1..]),
         Some("join") => return join_command(&args[1..]).await,
         Some("tray") => return tray::run(&args[1..]).await,
+        Some("token") => return token_command(&args[1..]),
         Some("help") | Some("-h") | Some("--help") => {
             println!(
                 "unifia {}\n\n\
-                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia tray         icono de bandeja del escritorio para controlar el hub\n  unifia help         esta ayuda\n\n\
+                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia tray         icono de bandeja del escritorio para controlar el hub\n  unifia token        imprime el token de acceso (--rotate lo cambia)\n  unifia help         esta ayuda\n\n\
                  El hub escucha en 0.0.0.0:8080 por defecto (UNIFIA_HOST / UNIFIA_PORT).",
                 env!("CARGO_PKG_VERSION")
             );
@@ -218,6 +219,39 @@ async fn shutdown_signal() {
 
 /// `unifia join <master-url> --token <master-token> [--name N] [--url URL]`:
 /// register this hub as a node of another one.
+fn token_command(args: &[String]) -> anyhow::Result<()> {
+    let mut rotate = false;
+    for arg in args {
+        match arg.as_str() {
+            "--rotate" => rotate = true,
+            "-h" | "--help" => {
+                println!(
+                    "unifia token [--rotate]\n\n\
+                     Prints the hub access token. --rotate stores a new one (restart the hub\n\
+                     and update joined machines / saved browser sessions afterwards)."
+                );
+                return Ok(());
+            }
+            other => anyhow::bail!("unknown option '{other}' (try: unifia token --help)"),
+        }
+    }
+    if rotate {
+        match crate::config::rotate_token() {
+            Some(token) => {
+                println!("{token}");
+                eprintln!("Restart the hub to use it: systemctl --user restart unifia");
+                eprintln!("Joined machines and saved browser sessions still use the old token.");
+            }
+            None => anyhow::bail!("could not write {}", crate::config::token_path().display()),
+        }
+    } else if let Some(token) = crate::config::public_token() {
+        println!("{token}");
+    } else {
+        anyhow::bail!("no token stored (UNIFIA_NO_AUTH or a custom UNIFIA_TOKEN?)");
+    }
+    Ok(())
+}
+
 async fn join_command(args: &[String]) -> anyhow::Result<()> {
     let mut master: Option<String> = None;
     let mut token: Option<String> = None;

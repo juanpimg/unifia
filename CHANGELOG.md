@@ -20,6 +20,7 @@ All notable changes to Unifia are documented here. The format follows
 - English/Spanish UI with a language selector in the drawer.
 - In-conversation search (Ctrl+F): jump between matching messages with
   previous/next and Escape to close.
+- `unifia token` prints the access token and `--rotate` stores a fresh one.
 - Context panel in the dock: prompt, output and cache tokens, cost and the
   remaining context window (using the model's real context limit).
 - Optional light theme with a persisted toggle in the drawer; the palette is a

@@ -169,13 +169,17 @@ Access is token-protected by default.
 - Open `http://host:port/?token=...` once; a cookie keeps you signed in.
   `unifia qr` prints a QR with the token embedded.
 
-Rotate the token:
+Inspect or rotate the token:
 
 ```sh
-rm ~/.local/state/unifia/token
+unifia token            # print the current one
+unifia token --rotate   # store a new one (mode 0600)
 systemctl --user restart unifia
-cat ~/.local/state/unifia/token     # new token
 ```
+
+After a rotation, update joined machines (`~/.config/unifia/nodes.json` holds
+their tokens on the master) and reopen the UI once: saved browser cookies and
+QR links still carry the old token.
 
 If `UNIFIA_TOKEN` is set, change or unset it too (the env wins and the file is
 not regenerated). Existing browser cookies stop working: open the new

@@ -47,24 +47,26 @@ fn state_dir() -> PathBuf {
         .join("unifia")
 }
 
-/// Token persisted for this user, created on first use (mode 0600).
-fn load_or_create_token() -> Option<String> {
-    let path = state_dir().join("token");
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        let token = existing.trim();
-        if !token.is_empty() {
-            return Some(token.to_string());
-        }
-    }
+/// A URL-safe random token (32 chars).
+fn random_token() -> String {
     use rand::Rng;
     let mut rng = rand::thread_rng();
-    let token: String = (0..32)
+    (0..32)
         .map(|_| {
             const ALPHABET: &[u8] =
                 b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
             ALPHABET[rng.r#gen_range(0..ALPHABET.len())] as char
         })
-        .collect();
+        .collect()
+}
+
+/// Where the access token is persisted.
+pub fn token_path() -> PathBuf {
+    state_dir().join("token")
+}
+
+fn write_token(token: &str) -> Option<()> {
+    let path = token_path();
     std::fs::create_dir_all(path.parent()?).ok()?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -76,6 +78,28 @@ fn load_or_create_token() -> Option<String> {
     use std::io::Write;
     let mut file = options.open(&path).ok()?;
     file.write_all(token.as_bytes()).ok()?;
+    Some(())
+}
+
+/// Token persisted for this user, created on first use (mode 0600).
+fn load_or_create_token() -> Option<String> {
+    let path = token_path();
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let token = existing.trim();
+        if !token.is_empty() {
+            return Some(token.to_string());
+        }
+    }
+    let token = random_token();
+    write_token(&token)?;
+    Some(token)
+}
+
+/// Replace the stored token with a fresh one. The running hub keeps the old
+/// one until it restarts, and nodes/cookies must be updated too.
+pub fn rotate_token() -> Option<String> {
+    let token = random_token();
+    write_token(&token)?;
     Some(token)
 }
 
@@ -95,6 +119,7 @@ fn truthy(name: &str) -> bool {
         .map(|value| !value.is_empty() && value != "0" && value != "false")
         .unwrap_or(false)
 }
+
 
 impl Config {
     pub fn from_env() -> Self {
@@ -151,4 +176,22 @@ fn hostname() -> String {
         .filter(|name| !name.is_empty())
         .or_else(|| std::env::var("HOSTNAME").ok())
         .unwrap_or_else(|| "unifia-node".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_tokens_are_url_safe_and_unique() {
+        let first = random_token();
+        let second = random_token();
+        assert_eq!(first.len(), 32);
+        assert!(
+            first
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
+        assert_ne!(first, second);
+    }
 }
