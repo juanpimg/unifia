@@ -22,6 +22,8 @@ All notable changes to Unifia are documented here. The format follows
   previous/next and Escape to close.
 - Changes viewer per OpenCode session: the turn diff, the uncommitted tree or
   the branch, with per-file patches and addition/deletion counts.
+- MCP section in the processes panel: servers with their connection status and
+  the resources/templates they expose.
 - `unifia token` prints the access token and `--rotate` stores a fresh one.
 - Context panel in the dock: prompt, output and cache tokens, cost and the
   remaining context window (using the model's real context limit).

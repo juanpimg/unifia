@@ -96,6 +96,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/projects", get(projects))
+        .route("/mcp", get(mcp_catalog))
         .route("/sessions", get(list_sessions).post(create_session))
         .route(
             "/sessions/{harness}/{id}",
@@ -1578,6 +1579,38 @@ async fn reply_permission(
         .reply_permission(&id, &request_id, &body.decision)
         .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct McpQuery {
+    directory: Option<String>,
+}
+
+/// MCP servers, resources and templates of the OpenCode deployment.
+async fn mcp_catalog(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<McpQuery>,
+) -> Result<Json<Value>, AppError> {
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let directory = query
+        .directory
+        .clone()
+        .unwrap_or_else(|| state.config.default_project.clone());
+    let servers = client.mcp_servers(Some(&directory)).await?;
+    // A disconnected server must not hide the others' catalog.
+    let (resources, templates) = client
+        .mcp_resources(Some(&directory))
+        .await
+        .unwrap_or_default();
+    Ok(Json(json!({
+        "directory": directory,
+        "servers": servers,
+        "resources": resources,
+        "templates": templates,
+    })))
 }
 
 #[derive(Deserialize)]

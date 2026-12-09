@@ -341,6 +341,7 @@
     ui.processesList = document.getElementById('processes-list');
     ui.processesStart = document.getElementById('processes-start');
     ui.machinesList = document.getElementById('machines-list');
+    ui.mcpList = document.getElementById('mcp-list');
     ui.machineName = document.getElementById('machine-name');
     ui.machineUrl = document.getElementById('machine-url');
     ui.machineToken = document.getElementById('machine-token');
@@ -2358,6 +2359,7 @@
   async function loadProcesses() {
     ui.processesServer.textContent = serverLabel((store.active && store.active.server) || store.server);
     renderMachines();
+    loadMcp();
     ui.processesList.replaceChildren(h('li', { class: 'process-row__empty' }, 'Loading…'));
     try {
       const data = await api('/api/processes');
@@ -2375,6 +2377,55 @@
       showToast(error.message, 'error');
     }
     loadProcesses();
+  }
+
+  async function loadMcp() {
+    ui.mcpList.replaceChildren(h('li', { class: 'process-row__empty' }, '…'));
+    try {
+      const data = await api('/api/mcp');
+      renderMcp(data || {});
+    } catch (error) {
+      ui.mcpList.replaceChildren(h('li', { class: 'process-row__empty' }, error.message));
+    }
+  }
+
+  function renderMcp(data) {
+    ui.mcpList.replaceChildren();
+    const servers = Array.isArray(data.servers) ? data.servers : [];
+    if (servers.length === 0) {
+      ui.mcpList.append(h('li', { class: 'process-row__empty' }, t('mcp.none')));
+      return;
+    }
+    for (const server of servers) {
+      const status = (server.status && server.status.status) || 'pending';
+      const connected = status === 'connected';
+      ui.mcpList.append(
+        h(
+          'li',
+          { class: 'machine-row' },
+          h('span', { class: `machine-row__dot${connected ? ' is-online' : ''}`, 'aria-hidden': 'true' }),
+          h('span', { class: 'machine-row__name' }, server.title || server.name || 'MCP'),
+          h('span', { class: 'machine-row__url' }, connected ? t('mcp.connected') : status)
+        )
+      );
+    }
+    for (const [label, items] of [
+      [t('mcp.resources'), Array.isArray(data.resources) ? data.resources : []],
+      [t('mcp.templates'), Array.isArray(data.templates) ? data.templates : []],
+    ]) {
+      if (items.length === 0) continue;
+      ui.mcpList.append(h('li', { class: 'processes-section-label' }, label));
+      for (const resource of items) {
+        ui.mcpList.append(
+          h(
+            'li',
+            { class: 'machine-row' },
+            h('span', { class: 'machine-row__name' }, resource.name || resource.uri || 'resource'),
+            h('span', { class: 'machine-row__url' }, resource.uri || '')
+          )
+        );
+      }
+    }
   }
 
   function renderMachines() {

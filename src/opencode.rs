@@ -445,6 +445,45 @@ impl OpenCodeClient {
         Ok(out)
     }
 
+    /// MCP servers configured for a directory, with their status.
+    pub async fn mcp_servers(&self, directory: Option<&str>) -> Result<Vec<Value>> {
+        let path = match directory {
+            Some(directory) => format!(
+                "/api/mcp?location%5Bdirectory%5D={}",
+                encode_component(directory)
+            ),
+            None => "/api/mcp".to_string(),
+        };
+        let v = self
+            .request(reqwest::Method::GET, &path, None, None)
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Resources and resource templates exposed by the connected MCP servers.
+    pub async fn mcp_resources(&self, directory: Option<&str>) -> Result<(Vec<Value>, Vec<Value>)> {
+        let path = match directory {
+            Some(directory) => format!(
+                "/api/mcp/resource?location%5Bdirectory%5D={}",
+                encode_component(directory)
+            ),
+            None => "/api/mcp/resource".to_string(),
+        };
+        let v = self
+            .request(reqwest::Method::GET, &path, None, None)
+            .await?;
+        Ok((
+            v["data"]["resources"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+            v["data"]["templates"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        ))
+    }
+
     /// File diffs of a session turn (or a range of turns).
     pub async fn session_diff(
         &self,

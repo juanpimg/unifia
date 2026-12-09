@@ -18,6 +18,7 @@ Errors use the usual status codes with a JSON body:
 | --- | --- | --- |
 | `GET` | `/api/status` | Version, available harnesses, default project, nodes, TLS. |
 | `GET` | `/api/projects` | Known projects (`name`, `path`). |
+| `GET` | `/api/mcp` | MCP servers with their status, plus resources and templates (`directory` optional, defaults to the hub's project). |
 
 ## Sessions
 
