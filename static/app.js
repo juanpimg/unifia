@@ -66,6 +66,7 @@
     drawerView: 'recents',
     recentsEditing: false,
     recents: { order: [], hidden: [], seen: {} },
+    search: { deep: false, results: [], loading: false, error: null, token: 0 },
     active: null,
     messages: [],
     messageLoading: false,
@@ -294,6 +295,7 @@
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
     ui.searchInput = document.getElementById('session-search');
+    ui.searchMessagesBtn = document.getElementById('search-messages');
     ui.refreshSessions = document.getElementById('refresh-sessions');
     ui.harnessFilters = document.getElementById('harness-filters');
     ui.sessionList = document.getElementById('session-list');
@@ -922,11 +924,92 @@
 
   function renderSessionList() {
     renderHomeRecents();
+    if (store.search.deep) {
+      renderSearchResults();
+      return;
+    }
     if (store.drawerView === 'projects') {
       renderProjectsView();
       return;
     }
     renderRecentsView();
+  }
+
+  function renderSearchResults() {
+    ui.sessionList.replaceChildren();
+    if (store.search.loading) {
+      ui.sessionList.append(h('div', { class: 'drawer-empty' }, t('search.searching')));
+      return;
+    }
+    if (store.search.error) {
+      ui.sessionList.append(h('div', { class: 'drawer-empty' }, store.search.error));
+      return;
+    }
+    if (!ui.searchInput.value.trim()) {
+      ui.sessionList.append(h('div', { class: 'drawer-empty' }, t('search.hint')));
+      return;
+    }
+    if (store.search.results.length === 0) {
+      ui.sessionList.append(h('div', { class: 'drawer-empty' }, t('search.noResults')));
+      return;
+    }
+    for (const result of store.search.results) {
+      const button = h(
+        'button',
+        { class: 'search-result', type: 'button' },
+        h('span', { class: 'search-result__title' }, result.title || result.sessionId),
+        h('span', { class: 'search-result__snippet' }, result.snippet || ''),
+        h(
+          'span',
+          { class: 'search-result__meta' },
+          `${result.harness || 'session'} · ${basename(result.project || '')}`
+        )
+      );
+      button.addEventListener('click', () => openSearchResult(result));
+      ui.sessionList.append(button);
+    }
+  }
+
+  async function openSearchResult(result) {
+    const session =
+      findStoreSession(result.harness, result.sessionId, result.server || 'local') ||
+      store.sessions.find((item) => item.id === result.sessionId && item.harness === result.harness);
+    if (!session) {
+      showToast(t('search.sessionMissing'), 'error');
+      return;
+    }
+    await openSession(session);
+    const messageId = result.messageId;
+    if (!messageId) return;
+    const element = [...ui.messages.querySelectorAll('[data-message-id]')].find(
+      (node) => node.dataset.messageId === messageId
+    );
+    if (element) {
+      element.scrollIntoView({ block: 'center' });
+      element.classList.add('is-search-hit');
+      window.setTimeout(() => element.classList.remove('is-search-hit'), 2200);
+    }
+  }
+
+  async function runDeepSearch() {
+    const token = ++store.search.token;
+    store.search.loading = true;
+    store.search.error = null;
+    renderSessionList();
+    try {
+      const data = await api(`/api/search?q=${encodeURIComponent(ui.searchInput.value.trim())}&limit=40`);
+      if (token !== store.search.token) return;
+      store.search.results = data && Array.isArray(data.results) ? data.results : [];
+    } catch (error) {
+      if (token !== store.search.token) return;
+      store.search.error = error.message;
+      store.search.results = [];
+    } finally {
+      if (token === store.search.token) {
+        store.search.loading = false;
+        renderSessionList();
+      }
+    }
   }
 
   function renderProjectsView() {
@@ -4700,8 +4783,19 @@
       if (searchTimer) clearTimeout(searchTimer);
       searchTimer = window.setTimeout(() => {
         searchTimer = null;
-        loadSessions();
+        if (store.search.deep) runDeepSearch();
+        else loadSessions();
       }, 260);
+    });
+    ui.searchMessagesBtn.addEventListener('click', () => {
+      store.search.deep = !store.search.deep;
+      ui.searchMessagesBtn.setAttribute('aria-pressed', String(store.search.deep));
+      if (store.search.deep) {
+        runDeepSearch();
+      } else {
+        store.search.results = [];
+        renderSessionList();
+      }
     });
 
     ui.harnessFilters.addEventListener('click', (event) => {

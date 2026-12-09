@@ -25,6 +25,7 @@ Errors use the usual status codes with a JSON body:
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/sessions` | Unified list from every harness and node. Query: `harness`, `project`, `q`, `limit` (default 200). |
+| `GET` | `/api/search` | Full-text search over recent OpenCode messages. Query: `q` (2+ chars), `limit` (default 40). Returns `{ results: [{ harness, sessionId, title, project, messageId, role, snippet }] }`. |
 | `POST` | `/api/sessions` | Create a session. Body: `{ "harness", "project", "title"? }`. |
 | `GET` | `/api/sessions/{harness}/{id}` | Session detail. Query: `limit`, `before` (opaque page cursor). Returns `{ session, messages, goal?, todos, hasMore, nextBefore? }`. |
 | `PATCH` | `/api/sessions/{harness}/{id}` | Rename/archive (OpenCode only). Body: `{ "title"?, "archived"? }`. `204` on success. |

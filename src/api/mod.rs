@@ -106,6 +106,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/projects", get(projects))
         .route("/mcp", get(mcp_catalog))
         .route("/sessions", get(list_sessions).post(create_session))
+        .route("/search", get(search_sessions))
         .route(
             "/sessions/{harness}/{id}",
             get(session_detail)
@@ -548,6 +549,19 @@ mod tests {
             embedded_asset(&HeaderMap::new(), "text/plain", "other").status(),
             StatusCode::OK
         );
+    }
+
+    #[test]
+    fn snippets_keep_char_boundaries_and_collapse_whitespace() {
+        let text = "line one\nline two with a match here and more text after";
+        let at = text.find("match").unwrap();
+        let out = snippet(text, at, "match".len());
+        assert!(out.contains("match"));
+        assert!(!out.contains('\n'), "newlines collapse: {out:?}");
+        // A byte offset in the middle of a multi-byte char never panics.
+        let unicode = "hola ñandú match";
+        let at = unicode.find("match").unwrap();
+        let _ = snippet(unicode, at - 1, 5);
     }
 
     #[test]

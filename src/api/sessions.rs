@@ -237,6 +237,92 @@ pub(super) async fn remove_worktree(
 }
 
 #[derive(Deserialize)]
+pub(super) struct SearchQuery {
+    q: String,
+    limit: Option<usize>,
+}
+
+/// One-line context around a match, on char boundaries.
+pub(super) fn snippet(text: &str, at: usize, len: usize) -> String {
+    let mut at = at.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    let mut start = at.saturating_sub(60);
+    while start > 0 && !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut end = (at + len + 60).min(text.len());
+    while end < text.len() && !text.is_char_boundary(end) {
+        end += 1;
+    }
+    let body = text[start..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    out.push_str(&body);
+    if end < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Full-text search over the recent OpenCode conversations (bounded: the
+/// newest sessions, the last messages of each).
+pub(super) async fn search_sessions(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<Value>, AppError> {
+    let needle = query.q.trim().to_lowercase();
+    if needle.len() < 2 {
+        return Ok(Json(json!({ "results": [] })));
+    }
+    let limit = query.limit.unwrap_or(40).clamp(1, 100);
+    let mut results = Vec::new();
+    if let Some(client) = state.opencode.as_ref() {
+        let mut sessions = client.list_sessions().await.unwrap_or_default();
+        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
+        for session in sessions.into_iter().take(25) {
+            if results.len() >= limit {
+                break;
+            }
+            let Ok((messages, _)) = client
+                .session_messages_window(&session.id, &session.project, 50, None)
+                .await
+            else {
+                continue;
+            };
+            for message in messages {
+                if results.len() >= limit {
+                    break;
+                }
+                let hit = message.parts.iter().find_map(|part| match part {
+                    Part::Text { text } | Part::Reasoning { text } => {
+                        text.to_lowercase().find(&needle).map(|at| (text, at))
+                    }
+                    _ => None,
+                });
+                let Some((text, at)) = hit else { continue };
+                results.push(json!({
+                    "harness": "opencode",
+                    "sessionId": session.id,
+                    "title": session.title,
+                    "project": session.project,
+                    "messageId": message.id,
+                    "role": message.role,
+                    "snippet": snippet(text, at, needle.len()),
+                }));
+            }
+        }
+    }
+    Ok(Json(json!({ "results": results })))
+}
+
+#[derive(Deserialize)]
 pub(super) struct DiffQuery {
     /// `turn` (default), `working`, `branch` or `committed`.
     mode: Option<String>,
