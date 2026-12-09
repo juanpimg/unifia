@@ -67,6 +67,7 @@ Errors use the usual status codes with a JSON body:
 
 | Method | Path | Description |
 | --- | --- | --- |
+| `GET` | `/api/qr` | HTML page with a scannable QR for the best access URL. Query: `host`, `port` (both optional). |
 | `GET` | `/api/events` | Server-sent events: `session.created`, `session.updated`, `session.status`, `message.started`, `message.delta`, `message.completed`, `tool.started`, `tool.finished`, `permission.asked`, `form.asked`, `form.resolved`, `usage`, `error`. |
 
 ## Static assets

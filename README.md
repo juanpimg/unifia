@@ -100,9 +100,28 @@ loginctl enable-linger "$USER"
 journalctl --user -u unifia -f
 ```
 
-The unit in `deploy/unifia.service` assumes the binary is at
-`~/Escritorio/Proyectos/UNIFIA/target/release/unifia`; adjust `ExecStart` if you
+The unit in `deploy/unifia.service` expects the binary at `~/.local/bin/unifia`
+(a symlink to `target/release/unifia` is fine); adjust `ExecStart` if you
 installed it elsewhere.
+
+## Tray icon (desktop)
+
+`deploy/unifia-tray.service` runs `unifia tray`: a StatusNotifierItem in the
+system tray (KDE, GNOME with the AppIndicator extension, sway/wlroots bars)
+with shortcuts to open the hub, show the QR for your phone, jump to the
+machines panel and stop or restart the hub.
+
+```sh
+cp deploy/unifia-tray.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now unifia-tray
+```
+
+If the hub port cannot be detected from the running process, pass it with
+`unifia tray --url http://127.0.0.1:3000` or set `UNIFIA_PORT` in the unit.
+
+The UI ships in English and Spanish; pick the language with the `EN/ES`
+selector in the session drawer (it is remembered per browser).
 
 ## HTTP API
 
@@ -124,6 +143,7 @@ installed it elsewhere.
 | GET/POST | `/api/sessions/{harness}/{id}/forms/{formID}` | Pending tool forms and their answers |
 | POST | `/api/sessions/{harness}/{id}/permission/{requestId}` | Answer an OpenCode permission request |
 | GET | `/api/events` | SSE stream of normalized hub events (with `Last-Event-ID` replay) |
+| GET | `/api/qr` | Scannable QR page for the best access URL (opened from the tray icon) |
 | PATCH/DELETE | `/api/sessions/{harness}/{id}` | Rename, archive or delete an OpenCode session |
 | GET/POST | `/api/processes`, `/api/processes/stop`, `/api/processes/start` | Inspect and manage harness UIs |
 | GET/POST/DELETE | `/api/nodes`, `/api/nodes/join`, `/api/nodes/{name}` | Machines joined to this hub |
@@ -145,9 +165,10 @@ directory (and the `dsh`/`opencode` CLIs) if you want it to drive the harnesses.
 ## Development
 
 ```sh
-cargo test             # unit tests for SSE parsing and event normalization
+cargo test                          # Rust unit tests
+node --test tests/frontend/*.test.mjs   # frontend helper and i18n tests
 cargo clippy --all-targets -- -D warnings
-tests/e2e/run.sh       # browser suites against a running hub (see tests/e2e/README.md)
+tests/e2e/run.sh                    # browser suites against a running hub (see tests/e2e/README.md)
 ```
 
 If the user's own `dsh web` is not running, `UNIFIA_DSH_HOST=1` makes the hub

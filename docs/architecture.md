@@ -32,7 +32,8 @@ embedded in the binary with `include_str!`, so deployment is a single file.
 | `nodes.rs` | Node registry (`UNIFIA_NODES` or `~/.config/unifia/nodes.json`, mode 0600) and `join`. |
 | `model.rs` | Unified DTOs: `SessionSummary`, `Message`, `Part`, `GoalState`, `ModelCatalog`, `HubEvent`… |
 | `events.rs` | In-process broadcast bus feeding `/api/events`. |
-| `qr.rs` | Terminal QR code for the token-aware access URL. |
+| `qr.rs` | Terminal QR code and inline SVG for the token-aware access URL. |
+| `tray.rs` | `unifia tray`: desktop tray icon (StatusNotifierItem via ksni) with hub shortcuts. |
 
 ## Data sources
 

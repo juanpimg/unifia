@@ -261,6 +261,36 @@ pub(crate) fn detect_port() -> Option<u16> {
     None
 }
 
+/// Inline SVG of a QR code: dark modules on a white card, quiet zone included.
+pub(crate) fn svg(text: &str) -> Result<String> {
+    let qr = QrCode::encode_text(text, QrCodeEcc::Medium)
+        .map_err(|e| anyhow!("could not encode QR code: {e}"))?;
+    let size = qr.size();
+    let border = 4;
+    let dim = size + border * 2;
+    let label = text
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    let mut out = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {dim} {dim}\" role=\"img\" aria-label=\"QR code for {label}\" shape-rendering=\"crispEdges\"><rect width=\"{dim}\" height=\"{dim}\" fill=\"#fff\"/><g fill=\"#111\">"
+    );
+    for y in 0..size {
+        for x in 0..size {
+            if qr.get_module(x, y) {
+                out.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"1\" height=\"1\"/>",
+                    x + border,
+                    y + border
+                ));
+            }
+        }
+    }
+    out.push_str("</g></svg>");
+    Ok(out)
+}
+
 /// Render the QR matrix as a PGM image (used by tests to verify scanning).
 #[cfg(test)]
 fn render_pgm(qr: &QrCode, scale: usize, border: usize) -> Vec<u8> {

@@ -97,7 +97,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions", get(list_sessions).post(create_session))
         .route(
             "/sessions/{harness}/{id}",
-            get(session_detail).patch(update_session).delete(delete_session),
+            get(session_detail)
+                .patch(update_session)
+                .delete(delete_session),
         )
         .route("/sessions/{harness}/{id}/message", post(send_message))
         .route(
@@ -123,6 +125,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(reply_permission),
         )
         .route("/events", get(events))
+        .route("/qr", get(qr_page))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024));
 
     let protected = Router::new()
@@ -131,6 +134,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(index))
         .route("/app.css", get(css))
         .route("/app.js", get(js))
+        .route("/lib.js", get(lib_js))
+        .route("/i18n.js", get(i18n_js))
         .route("/manifest.webmanifest", get(manifest))
         .route("/icon.svg", get(icon))
         .layer(middleware::from_fn(security_headers))
@@ -376,13 +381,21 @@ async fn update_session(
         .as_ref()
         .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
     let mut payload = json!({});
-    if let Some(title) = body.title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty()) {
+    if let Some(title) = body
+        .title
+        .map(|title| title.trim().to_string())
+        .filter(|title| !title.is_empty())
+    {
         payload["title"] = json!(title);
     }
     if let Some(archived) = body.archived {
         payload["archived"] = json!(archived);
     }
-    if payload.as_object().map(|object| object.is_empty()).unwrap_or(true) {
+    if payload
+        .as_object()
+        .map(|object| object.is_empty())
+        .unwrap_or(true)
+    {
         return Err(AppError::bad_request("nothing to update"));
     }
     client.update_session(&id, payload).await?;
@@ -1459,6 +1472,73 @@ async fn reply_permission(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct QrQuery {
+    host: Option<String>,
+    port: Option<u16>,
+}
+
+/// A scannable QR for the best access URL, opened from the tray icon.
+async fn qr_page(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<QrQuery>,
+) -> Result<Html<String>, AppError> {
+    let host = query
+        .host
+        .or_else(|| crate::qr::candidate_hosts().into_iter().next())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let port = query.port.unwrap_or(state.config.port);
+    let scheme = if state.config.tls_cert.is_some() {
+        "https"
+    } else {
+        "http"
+    };
+    let mut url = format!("{scheme}://{host}:{port}");
+    if let Some(token) = crate::config::public_token() {
+        url = format!("{url}/?token={token}");
+    }
+    let svg = crate::qr::svg(&url)?;
+    let template = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unifia - QR</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #151515; color: #e8e8e8;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  main { width: min(92vw, 420px); padding: 24px; text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .02em; }
+  p { margin: 0 0 18px; color: #8f8f8f; font-size: 13px; }
+  .card { padding: 16px; border-radius: 18px; background: #fff; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .card svg { display: block; width: 100%; height: auto; }
+  code {
+    display: block; margin-top: 18px; padding: 10px 12px;
+    border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: #0f0f0f;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px; word-break: break-all;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Unifia</h1>
+  <p>Scan with your phone camera - Tailscale active for 100.x addresses</p>
+  <div class="card">__SVG__</div>
+  <code>__URL__</code>
+</main>
+</body>
+</html>"#;
+    Ok(Html(template.replace("__SVG__", &svg).replace(
+        "__URL__",
+        &url.replace('&', "&amp;").replace('"', "&quot;"),
+    )))
+}
+
 async fn events(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1522,6 +1602,20 @@ async fn js() -> impl IntoResponse {
     )
 }
 
+async fn lib_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../static/lib.js"),
+    )
+}
+
+async fn i18n_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../static/i18n.js"),
+    )
+}
+
 async fn manifest() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/manifest+json")],
@@ -1574,7 +1668,10 @@ mod tests {
             parse_command("/todo   buy milk  "),
             Some(("todo".to_string(), "buy milk".to_string()))
         );
-        assert_eq!(parse_command("/compact"), Some(("compact".to_string(), String::new())));
+        assert_eq!(
+            parse_command("/compact"),
+            Some(("compact".to_string(), String::new()))
+        );
         assert_eq!(parse_command("/"), None);
         assert_eq!(parse_command("hello /model"), None);
     }

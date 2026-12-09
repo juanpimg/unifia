@@ -38,26 +38,26 @@
         <span class="conn__label" id="connection-label">Connecting</span>
       </div>
       <div class="header-menu" id="header-menu" hidden>
-        <button type="button" data-session-action="rename">Rename</button>
-        <button type="button" data-session-action="archive">Archive</button>
-        <button type="button" class="header-menu__danger" data-session-action="delete">Delete</button>
+        <button type="button" data-session-action="rename" data-i18n="menu.rename">Rename</button>
+        <button type="button" data-session-action="archive" data-i18n="menu.archive">Archive</button>
+        <button type="button" class="header-menu__danger" data-session-action="delete" data-i18n="menu.delete">Delete</button>
       </div>
     </header>
 
     <main class="chat-shell">
       <div class="chat-scroll" id="chat-scroll">
-        <button class="load-earlier" id="load-earlier" type="button" hidden>Load earlier messages</button>
+        <button class="load-earlier" id="load-earlier" type="button" hidden data-i18n="messages.loadEarlier">Load earlier messages</button>
         <div class="empty-state" id="empty-state">
           <img class="empty-state__logo" src="/icon.svg" width="72" height="72" alt="">
           <h2 class="empty-state__title" id="empty-title">Unifia</h2>
-          <p class="empty-state__text" id="empty-text">Your local hub for OpenCode and dsh sessions.</p>
-          <button class="btn btn--primary" id="empty-action" type="button">New session</button>
+          <p class="empty-state__text" id="empty-text" data-i18n="empty.text">Your local hub for OpenCode and dsh sessions.</p>
+          <button class="btn btn--primary" id="empty-action" type="button" data-i18n="empty.action">New session</button>
           <div class="home-recents" id="home-recents" hidden></div>
         </div>
         <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation"></div>
         <div class="chat-working" id="working-row" role="status" aria-live="polite" hidden>
           <span class="chat-working__dot" aria-hidden="true"></span>
-          <span>Working</span>
+          <span data-i18n="status.working">Working</span>
           <span class="chat-working__rate" id="working-rate"></span>
         </div>
       </div>
@@ -70,25 +70,25 @@
     <footer class="composer-area">
       <div class="permission" id="permission-banner" role="alert" hidden>
         <div class="permission__text">
-          <strong class="permission__title" id="permission-title">Permission requested</strong>
+          <strong class="permission__title" id="permission-title" data-i18n="permission.title">Permission requested</strong>
           <span class="permission__detail" id="permission-detail"></span>
         </div>
         <div class="permission__actions">
-          <button class="btn btn--ghost btn--compact" type="button" data-decision="reject">Reject</button>
-          <button class="btn btn--ghost btn--compact" type="button" data-decision="always">Always</button>
-          <button class="btn btn--primary btn--compact" type="button" data-decision="once">Allow</button>
+          <button class="btn btn--ghost btn--compact" type="button" data-decision="reject" data-i18n="permission.reject">Reject</button>
+          <button class="btn btn--ghost btn--compact" type="button" data-decision="always" data-i18n="permission.always">Always</button>
+          <button class="btn btn--primary btn--compact" type="button" data-decision="once" data-i18n="permission.allow">Allow</button>
         </div>
       </div>
 
       <div class="form-banner" id="form-banner" role="alert" hidden>
         <div class="form-banner__head">
-          <strong class="form-banner__title" id="form-title">The agent needs an answer</strong>
+          <strong class="form-banner__title" id="form-title" data-i18n="form.title">The agent needs an answer</strong>
           <span class="form-banner__meta" id="form-meta"></span>
         </div>
         <div class="form-banner__fields" id="form-fields"></div>
         <div class="form-banner__actions">
-          <button class="btn btn--ghost btn--compact" id="form-dismiss" type="button">Later</button>
-          <button class="btn btn--primary btn--compact" id="form-submit" type="button">Send answer</button>
+          <button class="btn btn--ghost btn--compact" id="form-dismiss" type="button" data-i18n="form.later">Later</button>
+          <button class="btn btn--primary btn--compact" id="form-submit" type="button" data-i18n="form.send">Send answer</button>
         </div>
       </div>
 
@@ -100,7 +100,7 @@
           </button>
           <button class="dock-pill" id="goal-toggle" type="button" aria-expanded="false" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.5l3 2"/></svg>
-            <span>Goal</span>
+            <span data-i18n="dock.goal">Goal</span>
             <span class="dock-pill__dot" id="goal-dot" aria-hidden="true" hidden></span>
           </button>
           <button class="dock-pill" id="goal-add" type="button" hidden>+ Goal</button>
@@ -108,7 +108,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
             <span id="todos-label">Todos</span>
           </button>
-          <button class="dock-pill" id="notify-toggle" type="button" aria-pressed="false" hidden>
+          <button class="dock-pill" id="notify-toggle" type="button" aria-label="Notifications" aria-pressed="false" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           </button>
           <span class="dock__spacer"></span>
@@ -122,7 +122,7 @@
         </div>
 
         <div class="dock-pop dock-pop--effort" id="effort-popover" role="dialog" aria-label="Reasoning effort" hidden>
-          <div class="dock-pop__head"><span>Reasoning effort</span></div>
+          <div class="dock-pop__head"><span data-i18n="dock.effortTitle">Reasoning effort</span></div>
           <div class="effort-list" id="effort-list"></div>
         </div>
 
@@ -133,16 +133,16 @@
             <span class="goal-bar__rounds" id="goal-rounds"></span>
           </div>
           <div class="goal-bar__actions" id="goal-actions">
-            <button class="goal-btn" type="button" data-goal-action="pause">Pause</button>
-            <button class="goal-btn" type="button" data-goal-action="resume">Resume</button>
-            <button class="goal-btn" type="button" data-goal-action="complete">Done</button>
-            <button class="goal-btn" type="button" data-goal-action="edit">Edit</button>
-            <button class="goal-btn goal-btn--danger" type="button" data-goal-action="clear">Clear</button>
+            <button class="goal-btn" type="button" data-goal-action="pause" data-i18n="goal.pause">Pause</button>
+            <button class="goal-btn" type="button" data-goal-action="resume" data-i18n="goal.resume">Resume</button>
+            <button class="goal-btn" type="button" data-goal-action="complete" data-i18n="goal.done">Done</button>
+            <button class="goal-btn" type="button" data-goal-action="edit" data-i18n="goal.edit">Edit</button>
+            <button class="goal-btn goal-btn--danger" type="button" data-goal-action="clear" data-i18n="goal.clear">Clear</button>
           </div>
         </div>
 
         <div class="dock-pop dock-pop--list" id="todos-popover" role="dialog" aria-label="Todos" hidden>
-          <div class="dock-pop__head"><span>Todo</span></div>
+          <div class="dock-pop__head"><span data-i18n="dock.todo">Todo</span></div>
           <ul class="todo-list" id="todos-list"></ul>
         </div>
 
@@ -156,13 +156,13 @@
       </div>
 
       <div class="target-bar" id="target-bar">
-        <span class="target-bar__label" id="target-label">Target</span>
+        <span class="target-bar__label" id="target-label" data-i18n="target.label">Target</span>
         <label class="select-chip">
-          <span class="sr-only">Harness</span>
+          <span class="sr-only" data-i18n="target.harness">Harness</span>
           <select id="composer-harness" aria-label="Harness"></select>
         </label>
         <label class="select-chip select-chip--project">
-          <span class="sr-only">Project</span>
+          <span class="sr-only" data-i18n="target.project">Project</span>
           <select id="composer-project" aria-label="Project"></select>
         </label>
         <button class="icon-btn icon-btn--small" id="target-new" type="button" aria-label="New session">
@@ -173,14 +173,14 @@
         <div class="composer__attachments" id="composer-attachments" hidden></div>
         <div class="composer__attachments" id="composer-mentions" hidden></div>
         <div class="composer-menu" id="composer-menu" role="listbox" aria-label="Commands and agents" hidden>
-          <div class="composer-menu__head" id="composer-menu-head">Commands</div>
+          <div class="composer-menu__head" id="composer-menu-head" data-i18n="composer.commands">Commands</div>
           <div class="composer-menu__list" id="composer-menu-list"></div>
         </div>
         <div class="composer__field">
           <button class="icon-btn icon-btn--attach" id="attach-btn" type="button" aria-label="Attach images">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3 2.5-2.5 4 4"/></svg>
           </button>
-          <input class="sr-only" id="attach-input" type="file" accept="image/*,text/*,.md,.json,.rs,.ts,.tsx,.js,.py,.sh,.yaml,.yml,.toml,.xml,.csv,.log,.sql,.go,.java,.c,.h,.cpp" multiple tabindex="-1">
+          <input class="sr-only" id="attach-input" type="file" aria-label="Attach files" accept="image/*,text/*,.md,.json,.rs,.ts,.tsx,.js,.py,.sh,.yaml,.yml,.toml,.xml,.csv,.log,.sql,.go,.java,.c,.h,.cpp" multiple tabindex="-1">
           <textarea class="composer__input" id="composer-input" rows="1" placeholder="Message" aria-label="Message"></textarea>
           <div class="composer__actions">
             <button class="round-btn round-btn--send" id="send-btn" type="submit" aria-label="Send message" disabled>
@@ -215,28 +215,32 @@
     <div class="drawer__search">
       <div class="search-field">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-        <input id="session-search" type="search" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off" spellcheck="false">
+        <input id="session-search" type="search" placeholder="Search sessions" aria-label="Search sessions" data-i18n-placeholder="search.sessions" data-i18n-aria-label="search.sessions" autocomplete="off" spellcheck="false">
       </div>
-      <button class="icon-btn" id="refresh-sessions" type="button" aria-label="Refresh sessions">
+      <button class="icon-btn" id="refresh-sessions" type="button" aria-label="Refresh sessions" data-i18n-aria-label="search.refresh">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
       </button>
+      <select class="lang-select" id="lang-select" aria-label="Language" data-i18n-aria-label="lang.label">
+        <option value="en">EN</option>
+        <option value="es">ES</option>
+      </select>
     </div>
 
-    <div class="drawer__views" role="tablist" aria-label="Session views">
-      <button class="drawer-view is-active" type="button" role="tab" aria-selected="true" data-drawer-view="recents">Recents</button>
-      <button class="drawer-view" type="button" role="tab" aria-selected="false" data-drawer-view="projects">Projects</button>
-      <button class="icon-btn icon-btn--small drawer__edit" id="recents-edit" type="button" aria-label="Edit recents" aria-pressed="false">
+    <div class="drawer__views" role="group" aria-label="Session views" data-i18n-aria-label="drawer.views">
+      <button class="drawer-view is-active" type="button" aria-pressed="true" data-drawer-view="recents" data-i18n="drawer.recents">Recents</button>
+      <button class="drawer-view" type="button" aria-pressed="false" data-drawer-view="projects" data-i18n="drawer.projects">Projects</button>
+      <button class="icon-btn icon-btn--small drawer__edit" id="recents-edit" type="button" aria-label="Edit recents" data-i18n-aria-label="drawer.editRecents" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 20 4.5-1 9-9a2.1 2.1 0 0 0-3-3l-9 9L4 20Z"/><path d="m13.5 6.5 4 4"/></svg>
       </button>
     </div>
 
-    <div class="filter-chips" id="harness-filters" role="group" aria-label="Filter sessions by harness">
-      <button class="chip is-active" type="button" data-harness="all" aria-pressed="true">All</button>
+    <div class="filter-chips" id="harness-filters" role="group" aria-label="Filter sessions by harness" data-i18n-aria-label="drawer.filter">
+      <button class="chip is-active" type="button" data-harness="all" aria-pressed="true" data-i18n="chips.all">All</button>
       <button class="chip" type="button" data-harness="opencode" aria-pressed="false">OpenCode</button>
       <button class="chip" type="button" data-harness="dsh" aria-pressed="false">dsh</button>
     </div>
 
-    <div class="drawer__section-label">Sessions</div>
+    <div class="drawer__section-label" data-i18n="drawer.sessions">Sessions</div>
     <div class="session-list" id="session-list" aria-live="polite"></div>
   </aside>
 
@@ -244,27 +248,27 @@
     <form class="sheet__inner" id="new-session-form" novalidate>
       <div class="sheet__grabber" aria-hidden="true"></div>
       <div class="sheet__head">
-        <h2 class="sheet__title" id="new-session-title">New session</h2>
+        <h2 class="sheet__title" id="new-session-title" data-i18n="new.title">New session</h2>
         <button class="icon-btn" id="new-session-close" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
       <label class="field">
-        <span class="field__label">Harness</span>
+        <span class="field__label" data-i18n="new.harness">Harness</span>
         <select id="new-harness"></select>
       </label>
       <label class="field">
-        <span class="field__label">Project</span>
+        <span class="field__label" data-i18n="new.project">Project</span>
         <select id="new-project"></select>
       </label>
       <label class="field">
-        <span class="field__label">Title <span class="field__optional">optional</span></span>
+        <span class="field__label"><span data-i18n="new.titleLabel">Title</span> <span class="field__optional" data-i18n="new.optional">optional</span></span>
         <input id="new-title" type="text" maxlength="120" placeholder="Untitled session" autocomplete="off">
       </label>
       <p class="form-error" id="new-session-error" role="alert" hidden></p>
       <div class="sheet__actions">
-        <button class="btn btn--ghost" id="new-session-cancel" type="button">Cancel</button>
-        <button class="btn btn--primary" id="new-session-create" type="submit">Create session</button>
+        <button class="btn btn--ghost" id="new-session-cancel" type="button" data-i18n="new.cancel">Cancel</button>
+        <button class="btn btn--primary" id="new-session-create" type="submit" data-i18n="new.create">Create session</button>
       </div>
     </form>
   </dialog>
@@ -273,23 +277,23 @@
     <form class="sheet__inner" id="goal-form" novalidate>
       <div class="sheet__grabber" aria-hidden="true"></div>
       <div class="sheet__head">
-        <h2 class="sheet__title" id="goal-dialog-title">Goal</h2>
+        <h2 class="sheet__title" id="goal-dialog-title" data-i18n="goal.dialogTitle">Goal</h2>
         <button class="icon-btn" id="goal-close" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
       <label class="field">
-        <span class="field__label">Objective</span>
+        <span class="field__label" data-i18n="goal.objective">Objective</span>
         <textarea class="field__textarea" id="goal-objective-input" rows="4" placeholder="What should the agent accomplish?" maxlength="4000"></textarea>
       </label>
       <label class="field" id="goal-rounds-field">
-        <span class="field__label">Max rounds <span class="field__optional">optional</span></span>
+        <span class="field__label"><span data-i18n="goal.maxRounds">Max rounds</span> <span class="field__optional" data-i18n="new.optional">optional</span></span>
         <input id="goal-rounds-input" type="number" min="1" max="10000" inputmode="numeric" placeholder="256">
       </label>
       <p class="form-error" id="goal-error" role="alert" hidden></p>
       <div class="sheet__actions">
-        <button class="btn btn--ghost" id="goal-cancel" type="button">Cancel</button>
-        <button class="btn btn--primary" id="goal-save" type="submit">Save goal</button>
+        <button class="btn btn--ghost" id="goal-cancel" type="button" data-i18n="goal.cancel">Cancel</button>
+        <button class="btn btn--primary" id="goal-save" type="submit" data-i18n="goal.save">Save goal</button>
       </div>
     </form>
   </dialog>
@@ -298,7 +302,7 @@
     <div class="sheet__inner">
       <div class="sheet__grabber" aria-hidden="true"></div>
       <div class="sheet__head">
-        <h2 class="sheet__title" id="model-dialog-title">Model</h2>
+        <h2 class="sheet__title" id="model-dialog-title" data-i18n="model.title">Model</h2>
         <button class="icon-btn" id="model-close" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
@@ -321,20 +325,20 @@
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
-      <p class="processes__hint">Stop the UIs you are not using to free memory. The OpenCode server Unifia talks to stays protected.</p>
-      <div class="processes-section-label">Machines</div>
+      <p class="processes__hint" data-i18n="processes.hint">Stop the UIs you are not using to free memory. The OpenCode server Unifia talks to stays protected.</p>
+      <div class="processes-section-label" data-i18n="processes.machines">Machines</div>
       <ul class="machines-list" id="machines-list"></ul>
       <div class="machines-add" id="machines-add">
-        <input id="machine-name" type="text" placeholder="Name (jp-3)" aria-label="Machine name" autocomplete="off">
-        <input id="machine-url" type="url" placeholder="http://100.x.y.z:3000" aria-label="Machine URL" autocomplete="off">
-        <input id="machine-token" type="password" placeholder="Node token" aria-label="Node token" autocomplete="off">
-        <button class="btn btn--ghost btn--compact" id="machine-join" type="button">Add machine</button>
+        <input id="machine-name" type="text" placeholder="Name (jp-3)" aria-label="Machine name" data-i18n-placeholder="machines.name" data-i18n-aria-label="machines.name" autocomplete="off">
+        <input id="machine-url" type="url" placeholder="http://100.x.y.z:3000" aria-label="Machine URL" data-i18n-placeholder="machines.url" data-i18n-aria-label="machines.url" autocomplete="off">
+        <input id="machine-token" type="password" placeholder="Node token" aria-label="Node token" data-i18n-placeholder="machines.token" data-i18n-aria-label="machines.token" autocomplete="off">
+        <button class="btn btn--ghost btn--compact" id="machine-join" type="button" data-i18n="processes.addMachine">Add machine</button>
       </div>
-      <div class="processes-section-label">Processes</div>
+      <div class="processes-section-label" data-i18n="processes.sectionProcesses">Processes</div>
       <div class="processes-start" id="processes-start"></div>
       <ul class="processes-list" id="processes-list"></ul>
       <div class="sheet__actions">
-        <button class="btn btn--ghost" id="processes-refresh" type="button">Refresh</button>
+        <button class="btn btn--ghost" id="processes-refresh" type="button" data-i18n="processes.refresh">Refresh</button>
       </div>
     </div>
   </dialog>
@@ -342,9 +346,11 @@
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <noscript>
-    <div class="no-js">Unifia needs JavaScript to run. Enable it and reload.</div>
+    <div class="no-js" data-i18n="nojs">Unifia needs JavaScript to run. Enable it and reload.</div>
   </noscript>
 
+  <script src="/lib.js" defer></script>
+  <script src="/i18n.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

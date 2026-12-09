@@ -10,6 +10,7 @@ mod model;
 mod nodes;
 mod opencode;
 mod qr;
+mod tray;
 
 use crate::config::Config;
 use crate::dsh::{DshReader, DshRunner};
@@ -26,10 +27,11 @@ async fn main() -> anyhow::Result<()> {
     match args.first().map(String::as_str) {
         Some("qr") => return qr::run(&args[1..]),
         Some("join") => return join_command(&args[1..]).await,
+        Some("tray") => return tray::run(&args[1..]).await,
         Some("help") | Some("-h") | Some("--help") => {
             println!(
                 "unifia {}\n\n\
-                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia help         esta ayuda\n\n\
+                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia tray         icono de bandeja del escritorio para controlar el hub\n  unifia help         esta ayuda\n\n\
                  El hub escucha en 0.0.0.0:8080 por defecto (UNIFIA_HOST / UNIFIA_PORT).",
                 env!("CARGO_PKG_VERSION")
             );

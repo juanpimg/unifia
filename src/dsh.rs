@@ -1260,7 +1260,8 @@ mod tests {
 
     #[test]
     fn windows_the_detail_without_keeping_every_message() {
-        let header = json!({"type": "session", "version": 4, "id": "s-1", "createdAt": 1, "cwd": "/tmp"});
+        let header =
+            json!({"type": "session", "version": 4, "id": "s-1", "createdAt": 1, "cwd": "/tmp"});
         let mut lines = vec![header];
         // An early tool call whose result only arrives at the very end: once the
         // call falls out of the window the result must not surface on its own.
@@ -1270,13 +1271,19 @@ mod tests {
             lines.push(json!({"type": "user/message", "seq": 2 + i, "time": 2 + i, "data": {
                 "id": format!("m-{i}"), "content": [{"type": "text", "text": format!("hola {i}")}]}}));
         }
-        lines.push(json!({"type": "tool/result", "seq": 20, "time": 20, "data": {"message": {
-            "id": "t-1", "toolCallId": "call_1", "content": [{"type": "text", "text": "done"}]}}}));
+        lines.push(
+            json!({"type": "tool/result", "seq": 20, "time": 20, "data": {"message": {
+            "id": "t-1", "toolCallId": "call_1", "content": [{"type": "text", "text": "done"}]}}}),
+        );
         let path = write_log(&lines);
 
         let last = read_detail(&path, "s-1", Some(3), 0).unwrap();
         let ids: Vec<_> = last.messages.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["m-7", "m-8", "m-9"], "the tail window keeps only 3 messages");
+        assert_eq!(
+            ids,
+            ["m-7", "m-8", "m-9"],
+            "the tail window keeps only 3 messages"
+        );
         assert_eq!(last.next_before.as_deref(), Some("3"));
         assert!(last.has_more);
 

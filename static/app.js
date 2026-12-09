@@ -24,6 +24,25 @@
   // 1. Constants and small utilities
   // =========================================================================
 
+  // Pure helpers live in lib.js so they can be unit tested in Node.
+  const {
+    basename,
+    sessionKey,
+    serverLabel,
+    toolDomKey,
+    formatRelative,
+    formatFullDate,
+    pretty,
+    truncate,
+    toolSummary,
+  } = window.UnifiaLib;
+
+  const { detectLang, translate } = window.UnifiaI18n;
+
+  function t(key, vars) {
+    return translate(store.lang, key, vars);
+  }
+
   const HARNESSES = ['opencode', 'dsh'];
   const HARNESS_LABEL = { opencode: 'OpenCode', dsh: 'dsh' };
   const ROLES = new Set(['user', 'assistant', 'system', 'tool']);
@@ -119,80 +138,6 @@
       else if (child instanceof Node) node.append(child);
       else node.append(document.createTextNode(String(child)));
     }
-  }
-
-  function basename(path) {
-    const clean = String(path || '').replace(/[\\/]+$/, '');
-    return clean.split(/[\\/]/).pop() || clean || 'Project';
-  }
-
-  function sessionKey(session) {
-    const server = session.server || 'local';
-    return `${server}|${session.harness || ''}:${session.id || ''}`;
-  }
-
-  function serverLabel(server) {
-    if (!server || server === 'local') return 'this PC';
-    return server;
-  }
-
-  function toolDomKey(messageId, callId) {
-    return JSON.stringify([messageId, callId]);
-  }
-
-  function formatRelative(timestamp) {
-    const ts = Number(timestamp);
-    if (!Number.isFinite(ts) || ts <= 0) return '';
-    const diff = Math.max(0, Date.now() - ts);
-    if (diff < 60_000) return 'now';
-    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`;
-    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h`;
-    if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d`;
-    const date = new Date(ts);
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const now = new Date();
-    const year = date.getFullYear() === now.getFullYear() ? '' : `/${String(date.getFullYear()).slice(-2)}`;
-    return `${month}/${day}${year}`;
-  }
-
-  function formatFullDate(timestamp) {
-    const ts = Number(timestamp);
-    if (!Number.isFinite(ts) || ts <= 0) return '';
-    try {
-      return new Date(ts).toLocaleString();
-    } catch {
-      return '';
-    }
-  }
-
-  function pretty(value) {
-    if (typeof value === 'string') return value;
-    try {
-      return JSON.stringify(value, null, 2) ?? String(value ?? '');
-    } catch {
-      return String(value ?? '');
-    }
-  }
-
-  function truncate(value, max = 120) {
-    const text = String(value ?? '');
-    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-  }
-
-  function toolSummary(part) {
-    const input = part && part.input;
-    if (input === null || input === undefined) return '';
-    if (typeof input !== 'object') return truncate(input);
-    const preferred = ['command', 'cmd', 'path', 'file_path', 'query', 'pattern', 'url', 'description', 'prompt', 'name'];
-    for (const key of preferred) {
-      const value = input[key];
-      if (typeof value === 'string' && value.trim()) return truncate(value, 160);
-      if (value !== null && value !== undefined && typeof value !== 'object') return truncate(`${key}: ${value}`, 160);
-    }
-    const first = Object.entries(input)[0];
-    if (!first) return '';
-    return truncate(`${first[0]}: ${typeof first[1] === 'string' ? first[1] : pretty(first[1])}`, 160);
   }
 
   function isFinePointer() {
@@ -319,6 +264,7 @@
     ui.stopBtn = document.getElementById('stop-btn');
     ui.drawerBackdrop = document.getElementById('drawer-backdrop');
     ui.drawer = document.getElementById('drawer');
+    ui.langSelect = document.getElementById('lang-select');
     ui.serverBadge = document.getElementById('server-badge');
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
@@ -404,6 +350,7 @@
     } catch {}
     bindEvents();
     initGestures();
+    applyI18n();
     ensureTarget();
     populateTargetSelects();
     renderHeader();
@@ -419,6 +366,10 @@
     loadProjects();
     loadSessions();
     setInterval(refreshRelativeTimes, 60_000);
+    if (location.hash === '#machines') {
+      history.replaceState(null, '', location.pathname + location.search);
+      openProcesses();
+    }
   }
 
   function harnessAvailable(harness) {
@@ -657,6 +608,20 @@
 
   // ---- Touch gestures ----
 
+  function applyI18n() {
+    document.documentElement.lang = store.lang;
+    for (const element of document.querySelectorAll('[data-i18n]')) {
+      element.textContent = t(element.dataset.i18n);
+    }
+    for (const element of document.querySelectorAll('[data-i18n-placeholder]')) {
+      element.placeholder = t(element.dataset.i18nPlaceholder);
+    }
+    for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
+      element.setAttribute('aria-label', t(element.dataset.i18nAriaLabel));
+    }
+    if (ui.langSelect) ui.langSelect.value = store.lang;
+  }
+
   function initGestures() {
     pullToRefresh(ui.sessionList, () => loadSessions());
     pullToRefresh(ui.messages, () => loadActiveDetail({ quiet: false }));
@@ -693,7 +658,7 @@
       }
       distance = Math.min(dy * 0.5, 96);
       indicator.hidden = false;
-      indicator.textContent = distance >= threshold ? 'Release to refresh' : 'Pull to refresh';
+      indicator.textContent = distance >= threshold ? t('pull.release') : t('pull.refresh');
       indicator.classList.toggle('is-ready', distance >= threshold);
       indicator.style.transform = `translateX(-50%) translateY(${distance}px)`;
     }, { passive: true });
@@ -710,7 +675,7 @@
       indicator.hidden = false;
       indicator.classList.remove('is-ready');
       indicator.classList.add('is-spinning');
-      indicator.textContent = 'Refreshing…';
+      indicator.textContent = t('pull.refreshing');
       indicator.style.transform = '';
       try {
         await action();
@@ -785,7 +750,10 @@
     }
     try {
       store.drawerView = localStorage.getItem('unifia.drawerView') === 'projects' ? 'projects' : 'recents';
-    } catch {}
+      store.lang = detectLang(localStorage.getItem('unifia.lang'), navigator.language);
+    } catch {
+      store.lang = detectLang(null, navigator.language);
+    }
   }
 
   function saveRecents() {
@@ -831,7 +799,7 @@
     for (const button of ui.drawerViews.querySelectorAll('[data-drawer-view]')) {
       const active = button.dataset.drawerView === store.drawerView;
       button.classList.toggle('is-active', active);
-      button.setAttribute('aria-selected', String(active));
+      button.setAttribute('aria-pressed', String(active));
     }
     ui.recentsEdit.hidden = store.drawerView !== 'recents';
     renderSessionList();
@@ -2040,7 +2008,7 @@
     const input = h('input', {
       class: 'app-bar__rename',
       value: store.active.title || '',
-      'aria-label': 'Session title',
+      'aria-label': t('session.titleLabel'),
     });
     ui.appTitle.replaceWith(input);
     input.focus();
@@ -2061,7 +2029,7 @@
           patchSessionItem(listed);
         }
         renderHeader();
-        showToast('Session renamed', 'info');
+        showToast(t('session.renamed'), 'info');
       } catch (error) {
         showToast(error.message, 'error');
       }
@@ -2083,7 +2051,7 @@
     closeSessionMenu();
     try {
       await api(sessionPath(), { method: 'PATCH', body: { archived: true } });
-      showToast('Session archived', 'info');
+      showToast(t('session.archived'), 'info');
       closeActiveSession();
       loadSessions();
     } catch (error) {
@@ -2095,10 +2063,10 @@
     if (!store.active) return;
     const title = store.active.title || 'this session';
     closeSessionMenu();
-    if (!window.confirm(`Delete "${title}"?`)) return;
+    if (!window.confirm(t('session.deleteConfirm', { title }))) return;
     try {
       await api(sessionPath(), { method: 'DELETE' });
-      showToast('Session deleted', 'info');
+      showToast(t('session.deleted'), 'info');
       closeActiveSession();
       loadSessions();
     } catch (error) {
@@ -2138,7 +2106,7 @@
   function renderMachines() {
     ui.machinesList.replaceChildren();
     if (store.nodes.length === 0) {
-      ui.machinesList.append(h('li', { class: 'process-row__empty' }, 'No other machines yet.'));
+      ui.machinesList.append(h('li', { class: 'process-row__empty' }, t('machines.none')));
       return;
     }
     for (const node of store.nodes) {
@@ -2163,7 +2131,7 @@
     const token = ui.machineToken.value.trim();
     const name = ui.machineName.value.trim();
     if (!url) {
-      showToast('Write the machine URL first.', 'error');
+      showToast(t('machines.urlFirst'), 'error');
       return;
     }
     ui.machineJoin.disabled = true;
@@ -2172,7 +2140,7 @@
       ui.machineName.value = '';
       ui.machineUrl.value = '';
       ui.machineToken.value = '';
-      showToast('Machine added', 'info');
+      showToast(t('machines.added'), 'info');
       await loadNodes();
     } catch (error) {
       showToast(error.message, 'error');
@@ -2184,7 +2152,7 @@
   async function removeNode(name) {
     try {
       await api(`/api/nodes/${encodeURIComponent(name)}`, { method: 'DELETE', local: true });
-      showToast(`${name} removed`, 'info');
+      showToast(t('machines.removed', { name }), 'info');
       await loadNodes();
       renderMachines();
     } catch (error) {
@@ -3354,7 +3322,10 @@
           index += 1;
         }
         table.append(thead, tbody);
-        fragment.append(h('div', { class: 'md-table' }, table));
+        const label = (table.querySelector('th')?.textContent || '').trim() || 'Table';
+        fragment.append(
+          h('div', { class: 'md-table', tabindex: '0', role: 'region', 'aria-label': label }, table)
+        );
         continue;
       }
 
@@ -4389,6 +4360,16 @@
     ui.processesStart.addEventListener('click', (event) => {
       const start = event.target.closest('[data-start-target]');
       if (start) startProcess(start.dataset.startTarget);
+    });
+    ui.langSelect.addEventListener('change', () => {
+      store.lang = ui.langSelect.value;
+      try {
+        localStorage.setItem('unifia.lang', store.lang);
+      } catch {}
+      applyI18n();
+      renderDrawer();
+      renderHeader();
+      renderComposer();
     });
     ui.machinesList.addEventListener('click', (event) => {
       const remove = event.target.closest('[data-remove-node]');

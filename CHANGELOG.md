@@ -9,7 +9,22 @@ All notable changes to Unifia are documented here. The format follows
 ### Added
 - Multi-machine support: a master hub can register other Unifia nodes
   (`unifia join`), proxy their API (including SSE) and merge every machine's
-  sessions into one labelled list.
+  sessions into one labelled list, with a Machines panel to add or remove
+  nodes from the UI.
+- Rename, archive and delete OpenCode sessions from the header menu.
+- Recent sessions on the home screen, one tap to reopen them.
+- Touch gestures: pull-to-refresh on the session list and messages, edge
+  swipe to open the drawer and swipe left to close it.
+- English/Spanish UI with a language selector in the drawer.
+- Desktop tray icon (`unifia tray`) to open the hub, show the phone QR,
+  jump to machines and stop or restart the service.
+- Landing page (`docs/index.html`) and full architecture/API documentation.
+- AUR `PKGBUILD`; release notes are now extracted from this changelog.
+
+### Changed
+- dsh session logs are scanned in parallel and parsed as a bounded window,
+  so huge logs no longer materialise fully in memory.
+- Shared frontend helpers live in `static/lib.js` with Node unit tests.
 
 ## [0.2.0] - 2026-12-07
 
