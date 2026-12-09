@@ -49,6 +49,48 @@ pub struct AppState {
     pub bus: Arc<EventBus>,
     pub drafts: Mutex<HashMap<String, SessionSummary>>,
     pub dsh_version: Option<String>,
+    pub auth_limiter: AuthLimiter,
+}
+
+/// Per-peer failed-auth limiter: 20 misses per minute, then 429.
+pub struct AuthLimiter {
+    entries: Mutex<HashMap<String, (u32, std::time::Instant)>>,
+}
+
+impl AuthLimiter {
+    pub fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Record a failed attempt. Returns true when the peer is over the limit.
+    fn hit(&self, peer: &str) -> bool {
+        const LIMIT: u32 = 20;
+        const WINDOW: Duration = Duration::from_secs(60);
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let now = std::time::Instant::now();
+        if entries.len() > 1024 {
+            entries.retain(|_, (_, at)| now.duration_since(*at) < WINDOW);
+        }
+        let entry = entries.entry(peer.to_string()).or_insert((0, now));
+        if now.duration_since(entry.1) >= WINDOW {
+            *entry = (0, now);
+        }
+        entry.0 += 1;
+        entry.0 > LIMIT
+    }
+
+    /// A valid request clears the peer's counter.
+    fn clear(&self, peer: &str) {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .remove(peer);
+    }
 }
 
 fn now_ms() -> i64 {
@@ -219,13 +261,27 @@ async fn auth(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
         .split(';')
         .any(|part| part.trim() == cookie_token);
     let has_query = query.split('&').any(|pair| pair == query_token);
+    let peer = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_string());
     if !has_cookie && !has_query {
+        if state.auth_limiter.hit(&peer) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(header::RETRY_AFTER, "60")],
+                "Too many failed attempts, retry in a minute",
+            )
+                .into_response();
+        }
         return (
             StatusCode::UNAUTHORIZED,
             "Unauthorized: append ?token=<UNIFIA_TOKEN> to the URL",
         )
             .into_response();
     }
+    state.auth_limiter.clear(&peer);
     let secure = if state.config.tls_cert.is_some() {
         "; Secure"
     } else {
@@ -561,6 +617,21 @@ mod tests {
         assert_eq!(
             embedded_asset(&HeaderMap::new(), "text/plain", "other").status(),
             StatusCode::OK
+        );
+    }
+
+    #[test]
+    fn limits_repeated_auth_failures() {
+        let limiter = AuthLimiter::new();
+        for _ in 0..20 {
+            assert!(!limiter.hit("1.2.3.4"));
+        }
+        assert!(limiter.hit("1.2.3.4"));
+        assert!(!limiter.hit("5.6.7.8"), "other peers are unaffected");
+        limiter.clear("1.2.3.4");
+        assert!(
+            !limiter.hit("1.2.3.4"),
+            "a valid request resets the counter"
         );
     }
 

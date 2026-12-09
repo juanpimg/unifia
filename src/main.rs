@@ -131,6 +131,7 @@ async fn main() -> anyhow::Result<()> {
         bus,
         drafts: Default::default(),
         dsh_version,
+        auth_limiter: api::AuthLimiter::new(),
     });
     let app = api::router(state);
 
@@ -169,7 +170,7 @@ async fn main() -> anyhow::Result<()> {
                 .with_context(|| format!("invalid address {addr}"))?;
             axum_server::bind_rustls(socket_addr, tls)
                 .handle(handle)
-                .serve(app.into_make_service())
+                .serve(app.into_make_service_with_connect_info::<std::net::SocketAddr>())
                 .await
                 .context("server error")?;
         }
@@ -177,10 +178,13 @@ async fn main() -> anyhow::Result<()> {
             let listener = TcpListener::bind(&addr)
                 .await
                 .with_context(|| format!("binding {addr}"))?;
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await
-                .context("server error")?;
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .with_graceful_shutdown(shutdown_signal())
+            .await
+            .context("server error")?;
         }
         _ => {
             anyhow::bail!("set both UNIFIA_TLS_CERT and UNIFIA_TLS_KEY (or neither)");
