@@ -445,6 +445,57 @@ impl OpenCodeClient {
         Ok(out)
     }
 
+    /// File diffs of a session turn (or a range of turns).
+    pub async fn session_diff(
+        &self,
+        id: &str,
+        from: Option<&str>,
+        to: Option<&str>,
+        context: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let mut path = format!("/api/session/{id}/diff");
+        let mut separator = '?';
+        for (name, value) in [("from", from), ("to", to), ("context", context)] {
+            if let Some(value) = value {
+                path.push_str(&format!("{separator}{name}={}", encode_component(value)));
+                separator = '&';
+            }
+        }
+        let v = self
+            .request(reqwest::Method::GET, &path, None, None)
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Git diff of a directory: working tree, branch or committed range.
+    pub async fn vcs_diff(
+        &self,
+        directory: Option<&str>,
+        mode: &str,
+        base: Option<&str>,
+        context: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let mut path = format!(
+            "/api/vcs/diff?mode={}&untracked=files",
+            encode_component(mode)
+        );
+        if let Some(directory) = directory {
+            path.push_str(&format!(
+                "&location%5Bdirectory%5D={}",
+                encode_component(directory)
+            ));
+        }
+        for (name, value) in [("base", base), ("context", context)] {
+            if let Some(value) = value {
+                path.push_str(&format!("&{name}={}", encode_component(value)));
+            }
+        }
+        let v = self
+            .request(reqwest::Method::GET, &path, None, None)
+            .await?;
+        Ok(v["data"].as_array().cloned().unwrap_or_default())
+    }
+
     pub async fn update_session(&self, id: &str, body: Value) -> Result<()> {
         self.request(
             reqwest::Method::PATCH,
@@ -709,6 +760,20 @@ pub fn spawn_event_listener(client: Arc<OpenCodeClient>, bus: Arc<EventBus>) {
             backoff = (backoff * 2).min(Duration::from_secs(30));
         }
     });
+}
+
+/// Percent-encode a query value (RFC 3986 unreserved characters stay).
+fn encode_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 fn normalize_base(url: &str) -> String {

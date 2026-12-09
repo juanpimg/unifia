@@ -120,7 +120,6 @@ fn truthy(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-
 impl Config {
     pub fn from_env() -> Self {
         let host = std::env::var("UNIFIA_HOST").unwrap_or_else(|_| "0.0.0.0".to_string());

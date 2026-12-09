@@ -109,6 +109,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(get_goal).post(set_goal),
         )
         .route("/sessions/{harness}/{id}/subagents", get(subagents))
+        .route("/sessions/{harness}/{id}/diff", get(session_diff))
         .route("/sessions/{harness}/{id}/commands", get(commands))
         .route("/sessions/{harness}/{id}/mentions", get(mentions))
         .route("/sessions/{harness}/{id}/forms", get(forms))
@@ -453,6 +454,68 @@ async fn delete_session(
         .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
     client.delete_session(&id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct DiffQuery {
+    /// `turn` (default), `working`, `branch` or `committed`.
+    mode: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    context: Option<String>,
+    base: Option<String>,
+}
+
+async fn session_diff(
+    State(state): State<Arc<AppState>>,
+    Path((harness, id)): Path<(String, String)>,
+    Query(query): Query<DiffQuery>,
+) -> Result<Json<Value>, AppError> {
+    if Harness::parse(&harness) != Some(Harness::Opencode) {
+        return Err(AppError::bad_request(
+            "diffs are only available for OpenCode sessions",
+        ));
+    }
+    let client = state
+        .opencode
+        .as_ref()
+        .ok_or_else(|| AppError::unavailable("OpenCode is not available"))?;
+    let mode = query.mode.as_deref().unwrap_or("turn");
+    // Three lines of context keeps patches small enough to render.
+    let context = query.context.as_deref().unwrap_or("3");
+    let files = match mode {
+        "turn" => {
+            client
+                .session_diff(
+                    &id,
+                    query.from.as_deref(),
+                    query.to.as_deref(),
+                    Some(context),
+                )
+                .await?
+        }
+        "working" | "branch" | "committed" => {
+            let directory = client
+                .session(&id)
+                .await
+                .ok()
+                .map(|session| session.project);
+            client
+                .vcs_diff(
+                    directory.as_deref(),
+                    mode,
+                    query.base.as_deref(),
+                    Some(context),
+                )
+                .await?
+        }
+        other => {
+            return Err(AppError::bad_request(format!(
+                "unknown diff mode '{other}'"
+            )));
+        }
+    };
+    Ok(Json(json!({ "mode": mode, "files": files })))
 }
 
 async fn session_detail(

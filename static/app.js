@@ -88,6 +88,7 @@
     notifications: false,
     server: 'local',
     chatSearch: { matches: [], index: 0 },
+    diff: { mode: 'turn', files: [], loading: false, error: null },
     /// name -> { online, at }: short-lived, refreshed on demand or by push.
     nodeStatus: {},
     nodes: [],
@@ -279,6 +280,10 @@
     ui.drawer = document.getElementById('drawer');
     ui.langSelect = document.getElementById('lang-select');
     ui.themeToggle = document.getElementById('theme-toggle');
+    ui.diffDialog = document.getElementById('diff-dialog');
+    ui.diffClose = document.getElementById('diff-close');
+    ui.diffModes = document.getElementById('diff-modes');
+    ui.diffBody = document.getElementById('diff-body');
     ui.serverBadge = document.getElementById('server-badge');
     ui.drawerClose = document.getElementById('drawer-close');
     ui.newSessionBtn = document.getElementById('new-session-btn');
@@ -1238,6 +1243,7 @@
     if (!session) return;
     closeDrawer();
     if (!ui.chatSearch.hidden) closeChatSearch();
+    if (ui.diffDialog.open) ui.diffDialog.close();
     store.active = { ...session };
     store.messages = [];
     store.messageError = null;
@@ -2185,6 +2191,92 @@
     } catch (error) {
       showToast(error.message, 'error');
     }
+  }
+
+  // ---- Diff viewer ----
+
+  async function openDiff(mode = 'turn') {
+    if (!store.active) return;
+    store.diff.mode = mode;
+    if (!ui.diffDialog.open) ui.diffDialog.showModal();
+    await loadDiff();
+  }
+
+  async function loadDiff() {
+    if (!store.active) return;
+    const key = sessionKey(store.active);
+    store.diff.loading = true;
+    store.diff.error = null;
+    store.diff.files = [];
+    renderDiff();
+    try {
+      const data = await api(`${sessionPath()}/diff?mode=${encodeURIComponent(store.diff.mode)}`);
+      if (!store.active || sessionKey(store.active) !== key) return;
+      store.diff.files = data && Array.isArray(data.files) ? data.files : [];
+    } catch (error) {
+      if (store.active && sessionKey(store.active) === key) store.diff.error = error.message;
+    } finally {
+      if (store.active && sessionKey(store.active) === key) {
+        store.diff.loading = false;
+        renderDiff();
+      }
+    }
+  }
+
+  function renderDiff() {
+    for (const button of ui.diffModes.querySelectorAll('[data-diff-mode]')) {
+      const active = button.dataset.diffMode === store.diff.mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    ui.diffBody.replaceChildren();
+    if (store.diff.loading) {
+      ui.diffBody.append(h('p', { class: 'diff-empty' }, t('diff.loading')));
+      return;
+    }
+    if (store.diff.error) {
+      ui.diffBody.append(h('p', { class: 'diff-empty' }, store.diff.error));
+      return;
+    }
+    if (store.diff.files.length === 0) {
+      ui.diffBody.append(h('p', { class: 'diff-empty' }, t('diff.empty')));
+      return;
+    }
+    for (const file of store.diff.files) ui.diffBody.append(renderDiffFile(file));
+  }
+
+  function renderDiffFile(file) {
+    const status = ['added', 'deleted', 'modified'].includes(file.status) ? file.status : 'modified';
+    return h(
+      'details',
+      { class: 'diff-file' },
+      h(
+        'summary',
+        { class: 'diff-file__head' },
+        h('span', { class: `diff-file__status diff-file__status--${status}` }, status),
+        h('span', { class: 'diff-file__path' }, file.file || 'file'),
+        h('span', { class: 'diff-file__stats' }, `+${file.additions || 0} -${file.deletions || 0}`)
+      ),
+      renderPatch(file.patch)
+    );
+  }
+
+  function renderPatch(patch) {
+    const pre = h('pre', {
+      class: 'diff-patch',
+      tabindex: '0',
+      role: 'region',
+      'aria-label': t('diff.patch'),
+    });
+    for (const line of String(patch || '').split('\n')) {
+      let kind = '';
+      if (line.startsWith('@@')) kind = ' diff-line--hunk';
+      else if (line.startsWith('+++') || line.startsWith('---')) kind = ' diff-line--meta';
+      else if (line.startsWith('+')) kind = ' diff-line--add';
+      else if (line.startsWith('-')) kind = ' diff-line--del';
+      pre.append(h('span', { class: `diff-line${kind}` }, line));
+    }
+    return pre;
   }
 
   // ---- In-conversation search ----
@@ -4581,7 +4673,8 @@
       const action = event.target.closest('[data-session-action]');
       if (!action) return;
       const kind = action.dataset.sessionAction;
-      if (kind === 'rename') renameActiveSession();
+      if (kind === 'diff') openDiff();
+      else if (kind === 'rename') renameActiveSession();
       else if (kind === 'archive') archiveActiveSession();
       else if (kind === 'delete') deleteActiveSession();
     });
@@ -4595,6 +4688,13 @@
     ui.processesStart.addEventListener('click', (event) => {
       const start = event.target.closest('[data-start-target]');
       if (start) startProcess(start.dataset.startTarget);
+    });
+    ui.diffClose.addEventListener('click', () => ui.diffDialog.close());
+    ui.diffModes.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-diff-mode]');
+      if (!button) return;
+      store.diff.mode = button.dataset.diffMode;
+      loadDiff();
     });
     ui.themeToggle.addEventListener('click', () => {
       applyTheme(store.theme === 'light' ? 'dark' : 'light');

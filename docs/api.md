@@ -30,6 +30,7 @@ Errors use the usual status codes with a JSON body:
 | `DELETE` | `/api/sessions/{harness}/{id}` | Delete a session (OpenCode only). dsh logs are never touched. `204` on success. |
 | `POST` | `/api/sessions/{harness}/{id}/message` | Send a prompt. Body: `{ "text", "images"?, "files"?, "agents"?, "skills"?, "delivery"? }`. Attachments are `{ name?, mime, data }` with base64 `data`. `delivery` is `steer` or `queue` while OpenCode is busy. Returns `202 { ok: true }`. |
 | `POST` | `/api/sessions/{harness}/{id}/abort` | Stop the running turn. |
+| `GET` | `/api/sessions/{harness}/{id}/diff` | File diffs (OpenCode only). Query: `mode` (`turn` default, `working`, `branch`, `committed`), `from`/`to` (message ids), `base`, `context`. Returns `{ mode, files: [{ file, patch, additions, deletions, status }] }`. |
 | `POST` | `/api/sessions/{harness}/{id}/permission/{request_id}` | Answer a permission request. Body: `{ "reply": "once" \| "always" \| "reject" }`. |
 
 ## Goal, models, subagents
