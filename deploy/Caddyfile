@@ -1,0 +1,21 @@
+# deploy/Caddyfile - HTTPS reverse proxy in front of a local Unifia hub.
+#
+# Assumes the hub runs as a systemd user unit on 127.0.0.1:3000; change the
+# reverse_proxy target if your port or host differs (Docker: unifia:8080).
+#
+# TLS: Caddy obtains a public certificate automatically for a normal domain.
+# For a Tailscale MagicDNS name, run `tailscale cert <name>.ts.net` and point
+# `tls` at the .crt/.key files it writes.
+
+unifia.example.com {
+    # Tailscale name instead of a public domain? Use it as the site address
+    # and uncomment:
+    # tls /etc/caddy/unifia.tailnet-xxxx.ts.net.crt /etc/caddy/unifia.tailnet-xxxx.ts.net.key
+
+    reverse_proxy 127.0.0.1:3000 {
+        # /api/events is a long-lived SSE stream: never buffer responses.
+        flush_interval -1
+    }
+
+    encode zstd gzip
+}

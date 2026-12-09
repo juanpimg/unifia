@@ -1,5 +1,9 @@
 # Unifia
 
+[![CI](https://github.com/juanpimg/unifia/actions/workflows/ci.yml/badge.svg)](https://github.com/juanpimg/unifia/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/juanpimg/unifia)](https://github.com/juanpimg/unifia/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ![Unifia UI](docs/ui.png)
 
 A single self-contained Rust web hub that unifies your local **OpenCode** and
@@ -131,6 +135,9 @@ If the hub port cannot be detected from the running process, pass it with
 
 The UI ships in English and Spanish; pick the language with the `EN/ES`
 selector in the session drawer (it is remembered per browser).
+
+For reverse proxies (Caddy/Nginx), Docker Compose, backups and updates see
+[docs/deployment.md](docs/deployment.md).
 
 ## HTTP API
 

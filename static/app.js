@@ -83,6 +83,8 @@
     forms: [],
     notifications: false,
     server: 'local',
+    /// name -> { online, at }: short-lived, refreshed on demand or by push.
+    nodeStatus: {},
     nodes: [],
     rate: { deltas: [], value: 0, exactUntil: 0 },
     paging: { hasMore: false, nextBefore: null, loading: false },
@@ -2131,10 +2133,23 @@
         h('button', { class: 'machine-row__remove', type: 'button', dataset: { removeNode: node.name }, 'aria-label': `Remove ${node.name}` }, '✕')
       );
       ui.machinesList.append(row);
-      api(`/remote/${encodeURIComponent(node.name)}/api/status`)
-        .then(() => dot.classList.add('is-online'))
-        .catch(() => {});
+      refreshNodeStatus(node.name, dot);
     }
+  }
+
+  async function refreshNodeStatus(name, dot) {
+    const cached = store.nodeStatus[name];
+    if (cached && Date.now() - cached.at < 30_000) {
+      dot.classList.toggle('is-online', cached.online);
+      return;
+    }
+    let online = false;
+    try {
+      await api(`/remote/${encodeURIComponent(name)}/api/status`);
+      online = true;
+    } catch {}
+    store.nodeStatus[name] = { online, at: Date.now() };
+    dot.classList.toggle('is-online', online);
   }
 
   async function joinNode() {
@@ -2163,6 +2178,7 @@
   async function removeNode(name) {
     try {
       await api(`/api/nodes/${encodeURIComponent(name)}`, { method: 'DELETE', local: true });
+      delete store.nodeStatus[name];
       showToast(t('machines.removed', { name }), 'info');
       await loadNodes();
       renderMachines();
@@ -3522,7 +3538,11 @@
     const head = h('div', { class: 'code-block__head' }, languageEl, copy);
     const codeEl = h('code');
     codeEl.append(highlightCode(code, normalized));
-    const pre = h('pre', { class: 'code-block__pre' }, codeEl);
+    const pre = h(
+      'pre',
+      { class: 'code-block__pre', tabindex: '0', role: 'region', 'aria-label': `${language || 'Code'} snippet` },
+      codeEl
+    );
     return h('div', { class: 'code-block' }, head, pre);
   }
 
@@ -3901,6 +3921,10 @@
         handleSessionUpdated(event);
         break;
       case 'node.changed':
+        // A push from that machine also proves it is online right now.
+        if (event.server && event.server !== 'local') {
+          store.nodeStatus[event.server] = { online: true, at: Date.now() };
+        }
         scheduleSessionsRefresh();
         break;
       case 'error':

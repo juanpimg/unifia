@@ -25,6 +25,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{NotForContentType, Predicate, SizeAbove};
 
 pub struct AppState {
     pub config: Config,
@@ -147,7 +149,13 @@ pub fn router(state: Arc<AppState>) -> Router {
     let push = Router::new()
         .route("/node/push", post(node_push))
         .with_state(state.clone());
-    protected.with_state(state).merge(push)
+    protected
+        .with_state(state)
+        .merge(push)
+        // gzip for real payloads, never for the event stream.
+        .layer(
+            CompressionLayer::new().compress_when(SizeAbove::new(512).and(NotForContentType::SSE)),
+        )
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -171,9 +179,9 @@ async fn security_headers(req: Request, next: Next) -> Response {
     response
 }
 
-async fn fallback() -> Response {
+async fn fallback(headers: HeaderMap) -> Response {
     // Single-page app: unknown paths serve the shell.
-    index().await.into_response()
+    index(headers).await
 }
 
 async fn auth(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
@@ -200,17 +208,39 @@ async fn auth(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
         )
             .into_response();
     }
-    let mut response = next.run(req).await;
     let secure = if state.config.tls_cert.is_some() {
         "; Secure"
     } else {
         ""
     };
+    let cookie = format!(
+        "unifia_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}"
+    );
+    // Landing on the app with the token in the URL: set the cookie and
+    // redirect without it, so it never lingers in the address bar/history.
+    if has_query && !has_cookie && req.method() == Method::GET && req.uri().path() == "/" {
+        let remaining: Vec<&str> = req
+            .uri()
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|pair| !pair.is_empty() && *pair != query_token)
+            .collect();
+        let location = if remaining.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/?{}", remaining.join("&"))
+        };
+        let mut response = (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response();
+        if let Ok(value) = HeaderValue::from_str(&cookie) {
+            response.headers_mut().append(header::SET_COOKIE, value);
+        }
+        return response;
+    }
+    let mut response = next.run(req).await;
     if has_query
         && !has_cookie
-        && let Ok(value) = HeaderValue::from_str(&format!(
-            "unifia_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}"
-        ))
+        && let Ok(value) = HeaderValue::from_str(&cookie)
     {
         response.headers_mut().append(header::SET_COOKIE, value);
     }
@@ -1615,50 +1645,100 @@ async fn events(
     )
 }
 
-async fn index() -> Html<&'static str> {
-    Html(include_str!("../static/index.html"))
+async fn index(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "text/html; charset=utf-8",
+        include_str!("../static/index.html"),
+    )
 }
 
-async fn css() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+async fn css(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "text/css; charset=utf-8",
         include_str!("../static/app.css"),
     )
 }
 
-async fn js() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+async fn js(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "text/javascript; charset=utf-8",
         include_str!("../static/app.js"),
     )
 }
 
-async fn lib_js() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+async fn lib_js(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "text/javascript; charset=utf-8",
         include_str!("../static/lib.js"),
     )
 }
 
-async fn i18n_js() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+async fn i18n_js(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "text/javascript; charset=utf-8",
         include_str!("../static/i18n.js"),
     )
 }
 
-async fn manifest() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "application/manifest+json")],
+async fn manifest(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "application/manifest+json",
         include_str!("../static/manifest.webmanifest"),
     )
 }
 
-async fn icon() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "image/svg+xml")],
+async fn icon(headers: HeaderMap) -> Response {
+    embedded_asset(
+        &headers,
+        "image/svg+xml",
         include_str!("../static/icon.svg"),
     )
+}
+
+/// FNV-1a: cheap, stable hash for ETags of embedded assets.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Serve an embedded asset with an ETag so the browser revalidates instead
+/// of downloading it again on every load.
+fn embedded_asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) -> Response {
+    let etag = format!("\"{:x}-{}\"", fnv1a(body.as_bytes()), body.len());
+    let Ok(etag_value) = HeaderValue::from_str(&etag) else {
+        return ([(header::CONTENT_TYPE, content_type)], body).into_response();
+    };
+    let cache = HeaderValue::from_static("no-cache");
+    let unchanged = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.split(',').any(|tag| tag.trim() == etag));
+    if unchanged {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [(header::ETAG, etag_value), (header::CACHE_CONTROL, cache)],
+        )
+            .into_response();
+    }
+    (
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (header::ETAG, etag_value),
+            (header::CACHE_CONTROL, cache),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 /// Small helper used by main to keep the OpenCode error message type simple.
@@ -1687,6 +1767,24 @@ mod tests {
                 files: Vec::new(),
             }],
         }
+    }
+
+    #[test]
+    fn embedded_assets_revalidate_with_etags() {
+        let response = embedded_asset(&HeaderMap::new(), "text/plain", "hello");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        let etag = response.headers()[header::ETAG].clone();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, etag);
+        assert_eq!(
+            embedded_asset(&headers, "text/plain", "hello").status(),
+            StatusCode::NOT_MODIFIED
+        );
+        assert_eq!(
+            embedded_asset(&HeaderMap::new(), "text/plain", "other").status(),
+            StatusCode::OK
+        );
     }
 
     #[test]

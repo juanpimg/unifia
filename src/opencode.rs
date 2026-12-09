@@ -222,7 +222,10 @@ impl OpenCodeClient {
         let mut req = self
             .http
             .request(method.clone(), format!("{}{}", self.base, path))
-            .basic_auth("opencode", Some(&self.password));
+            .basic_auth("opencode", Some(&self.password))
+            // A hung server must not hang the UI forever. The SSE stream is
+            // opened elsewhere (not through this helper), so it stays open.
+            .timeout(Duration::from_secs(60));
         if let Some(dir) = directory {
             req = req.header("x-opencode-directory", dir);
         }

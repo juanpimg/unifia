@@ -88,7 +88,13 @@ try {
     return { items: items.length, byServer, groupServers };
   })()`);
   check('the drawer merges every server', Boolean(merged.byServer.local) && nodes.nodes.some((n) => merged.byServer[n.name] > 0), JSON.stringify(merged.byServer));
-  check('project groups are labelled per machine', merged.groupServers.length >= 2, JSON.stringify(merged.groupServers));
+  // Groups only exist in the Projects view; Recents is the flat default.
+  await evaluate(`document.querySelector('[data-drawer-view="projects"]').click()`);
+  await sleep(600);
+  const groupServers = await evaluate(`[...new Set([...document.querySelectorAll('.session-group__server')].map((el) => el.textContent))]`);
+  check('project groups are labelled per machine', groupServers.length >= 2, JSON.stringify(groupServers));
+  await evaluate(`document.querySelector('[data-drawer-view="recents"]').click()`);
+  await sleep(400);
 
   const nodeName = nodes.nodes[0].name;
   const opened = await evaluate(`(() => {

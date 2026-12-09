@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in Unifia is broken or behaves unexpectedly
+title: "[bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please fill in as much as you can; logs and
+        versions make bugs much faster to reproduce.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior, including any error message shown in the UI.
+      placeholder: Sending a message to a dsh session closes the event stream...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: What should have happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal sequence that triggers the bug.
+      placeholder: |
+        1. Start the hub with `./target/release/unifia`
+        2. Open http://127.0.0.1:8080 and select project X
+        3. Send "hello" to session Y
+        4. ...
+    validations:
+      required: true
+
+  - type: input
+    id: unifia-version
+    attributes:
+      label: Unifia version
+      description: Output of `unifia --version`.
+      placeholder: unifia 0.2.0
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS and desktop
+      description: Distribution/version and desktop environment or window manager (relevant for the tray icon).
+      placeholder: Arch Linux, KDE Plasma 6 / macOS 15 / Windows 11
+    validations:
+      required: true
+
+  - type: input
+    id: harnesses
+    attributes:
+      label: Harness versions (OpenCode / dsh)
+      description: Output of `opencode --version` and `dsh --version` (write "n/a" for one you don't use).
+      placeholder: opencode 2.x.y, dsh 0.x.y
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Restart the hub with debug logging and paste the relevant output:
+
+        `RUST_LOG=unifia=debug ./target/release/unifia`
+
+        (or `journalctl --user -u unifia` for the systemd unit)
+      render: shell
+    validations:
+      required: false

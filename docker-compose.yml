@@ -1,0 +1,65 @@
+# docker-compose.yml - run the Unifia hub in Docker.
+#
+# The image only contains the hub: OpenCode and dsh are external programs.
+# Mount their data, their CLIs and the token state to actually drive harnesses
+# (see docs/deployment.md and the commented volumes below).
+services:
+  unifia:
+    build: .
+    # image: unifia:latest
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    # The image already sets UNIFIA_HOST=0.0.0.0 and UNIFIA_PORT=8080.
+    environment:
+      RUST_LOG: unifia=info,warn
+      # Point at CLIs mounted outside PATH:
+      # UNIFIA_DSH_BIN: /opt/clis/dsh
+      # UNIFIA_OPENCODE_BIN: /opt/clis/opencode
+      # Project preselected in the UI (must be mounted too):
+      # UNIFIA_DEFAULT_PROJECT: /workspace
+      # Disable the token check only on a fully trusted network:
+      # UNIFIA_NO_AUTH: "1"
+
+    # Mounts needed to drive the real harnesses and to keep the token.
+    # `${HOME}` is interpolated by Compose from your shell environment.
+    # volumes:
+    #   # dsh data: sessions, config and credentials (~/.dsh, or $DSH_HOME):
+    #   - ${HOME}/.dsh:/root/.dsh
+    #   # OpenCode data directory (sessions, storage, config):
+    #   - ${HOME}/.local/share/opencode:/root/.local/share/opencode
+    #   # Optional: lets the hub attach to a running OpenCode server
+    #   # (service.json lives here):
+    #   - ${HOME}/.local/state/opencode:/root/.local/state/opencode
+    #   # The dsh and opencode CLIs themselves (mount where they can be exec'd):
+    #   - ${HOME}/.local/bin/dsh:/usr/local/bin/dsh:ro
+    #   - ${HOME}/.local/bin/opencode:/usr/local/bin/opencode:ro
+    #   # Token state: persists ~/.local/state/unifia/token across restarts:
+    #   - ${HOME}/.local/state/unifia:/root/.local/state/unifia
+    #   # A project directory you want to work on from the UI:
+    #   - ${HOME}/code:/workspace
+
+  # Optional HTTPS reverse proxy. Create a Caddyfile that proxies to the hub,
+  # for example:
+  #   unifia.example.com {
+  #       reverse_proxy unifia:8080 {
+  #           flush_interval -1   # /api/events is SSE: do not buffer
+  #       }
+  #   }
+  # then uncomment this service (and the top-level volumes at the end):
+  # caddy:
+  #   image: caddy:2
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy-data:/data
+  #     - caddy-config:/config
+  #   depends_on:
+  #     - unifia
+
+# volumes:
+#   caddy-data:
+#   caddy-config:

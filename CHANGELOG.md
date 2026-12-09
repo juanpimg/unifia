@@ -28,6 +28,17 @@ All notable changes to Unifia are documented here. The format follows
 - dsh session logs are scanned in parallel and parsed as a bounded window,
   so huge logs no longer materialise fully in memory.
 - Shared frontend helpers live in `static/lib.js` with Node unit tests.
+- Static assets are served with ETags (cheap 304 revalidation) and gzip
+  compression; the SSE stream is explicitly never compressed.
+- OpenCode REST calls time out after 60 s so a hung server cannot hang the UI.
+- Landing on the app with `?token=` sets the cookie and redirects without the
+  token, keeping it out of the address bar and history.
+- Node online state is cached for 30 s and refreshed by node pushes instead of
+  pinging every machine whenever the panel opens.
+
+### Documentation
+- `docs/deployment.md` (systemd, Docker Compose, Caddy/Nginx TLS, backups,
+  updates), `CONTRIBUTING.md`, issue/PR templates and a GitHub Pages workflow.
 
 ## [0.2.0] - 2026-12-07
 
