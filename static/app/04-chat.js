@@ -111,6 +111,8 @@
     store.active = { ...session };
     store.messages = [];
     store.messageError = null;
+    store.runError = null;
+    renderRunError();
     store.autoScroll = true;
     store.permission = null;
     renderPermissionBanner();

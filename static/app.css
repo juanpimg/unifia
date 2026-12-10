@@ -4125,3 +4125,32 @@ body.drawer-open .drawer {
   color: var(--muted);
   font-size: 13px;
 }
+
+/* Persistent run error (a toast disappears too fast to explain a failure) */
+.run-error {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: var(--app-max);
+  margin: 0 auto 8px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.run-error__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.run-error .icon-btn {
+  flex: 0 0 auto;
+  color: inherit;
+}

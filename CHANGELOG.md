@@ -45,6 +45,9 @@ All notable changes to Unifia are documented here. The format follows
   Nix flake; release notes are now extracted from this changelog.
 
 ### Fixed
+- A failed run now leaves a persistent error banner in the conversation with
+  the real reason (for example "Insufficient Balance") instead of a four-second
+  toast, so a harness failure is no longer silent.
 - The model can be changed on new dsh sessions: the pill no longer vanishes
   (it falls back to the stored choice or the live default), the hub keeps the
   selection and writes it into dsh's per-run model patch (dsh has no --model

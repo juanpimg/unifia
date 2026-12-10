@@ -355,11 +355,19 @@
     const message = String(event.message || 'Something went wrong.');
     if (isActiveEvent(event) && store.active) {
       store.active.running = false;
+      // Keep the reason on screen: a toast vanishes before it can be read.
+      store.runError = message;
+      renderRunError();
       renderComposer();
-      showToast(message, 'error');
     } else if (!event.sessionId) {
       showToast(message, 'error');
     }
+  }
+
+  function renderRunError() {
+    if (!ui.runError) return;
+    ui.runError.hidden = !store.runError;
+    if (store.runError) ui.runErrorText.textContent = store.runError;
   }
 
   function ensureActiveMessage(messageId, role = 'assistant') {
@@ -520,6 +528,10 @@
 
   function bindEvents() {
     ui.menuBtn.addEventListener('click', openDrawer);
+    ui.runErrorClose.addEventListener('click', () => {
+      store.runError = null;
+      renderRunError();
+    });
     ui.drawerSettings.addEventListener('click', () => {
       closeDrawer({ restoreFocus: false });
       openProcesses();

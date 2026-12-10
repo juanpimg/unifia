@@ -69,6 +69,7 @@
     search: { deep: false, results: [], loading: false, error: null, token: 0 },
     active: null,
     messages: [],
+    runError: null,
     messageLoading: false,
     messageError: null,
     detailToken: 0,
@@ -287,6 +288,9 @@
     ui.diffClose = document.getElementById('diff-close');
     ui.diffModes = document.getElementById('diff-modes');
     ui.diffBody = document.getElementById('diff-body');
+    ui.runError = document.getElementById('run-error');
+    ui.runErrorText = document.getElementById('run-error-text');
+    ui.runErrorClose = document.getElementById('run-error-close');
     ui.worktreeDialog = document.getElementById('worktree-dialog');
     ui.worktreeClose = document.getElementById('worktree-close');
     ui.worktreeList = document.getElementById('worktree-list');
