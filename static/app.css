@@ -822,7 +822,7 @@ svg {
   display: block;
   width: max-content;
   min-width: 100%;
-  color: #cbd5e1;
+  color: var(--text);
   white-space: pre;
 }
 
@@ -3998,4 +3998,130 @@ body.drawer-open .drawer {
 #goal-toggle[data-phase="complete"] .dock-pill__dot,
 #goal-toggle[data-phase="completed"] .dock-pill__dot {
   background: var(--ok);
+}
+
+/* Drawer: footer actions and OpenCode-style session rows */
+.drawer__foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.drawer-action {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.drawer-action:active {
+  background: var(--surface);
+}
+
+.drawer-action svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+.session-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 60px;
+  padding: 8px 10px;
+}
+
+.session-item__avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.session-item__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.session-item__title {
+  display: block;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+}
+
+.session-item__meta {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.session-item__meta > span + span::before {
+  content: '·';
+  margin: 0 5px;
+}
+
+.session-item__time {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-item__running {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--ok);
+}
+
+.session-item__running[hidden] {
+  display: none;
+}
+
+.session-item__server {
+  color: var(--muted);
+}
+
+/* Preferences (language, theme) in the processes sheet */
+.preferences {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.preferences__row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 13px;
 }

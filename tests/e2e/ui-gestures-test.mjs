@@ -147,9 +147,9 @@ try {
   await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'true'`, 5000, 'drawer closed by swipe');
   check('swipe left closes the drawer', true);
 
-  // 5. The theme toggle persists across reloads.
-  await evaluate(`document.getElementById('menu-btn').click()`);
-  await waitFor(`document.getElementById('drawer').getAttribute('aria-hidden') === 'false'`, 5000, 'drawer for theme');
+  // 5. The theme toggle (in the processes sheet) persists across reloads.
+  await evaluate(`document.getElementById('power-btn').click()`);
+  await waitFor(`document.getElementById('processes-dialog').open === true`, 5000, 'processes for theme');
   await evaluate(`document.getElementById('theme-toggle').click()`);
   check('the theme toggle switches to light', (await evaluate(`document.documentElement.dataset.theme`)) === 'light');
   await send('Page.navigate', { url: APP_URL });

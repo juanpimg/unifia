@@ -149,14 +149,16 @@ try {
   await evaluate(`document.getElementById('goal-toggle').click()`);
   await waitFor(`document.getElementById('goal-popover').hidden === false`, 5000, 'goal popover');
   const goal = await evaluate(`({
-    phase: document.getElementById('goal-phase').textContent,
+    phase: document.getElementById('goal-phase').dataset.phase,
+    phaseText: document.getElementById('goal-phase').textContent,
     objective: document.getElementById('goal-objective').textContent.slice(0, 30),
     actions: [...document.querySelectorAll('#goal-actions [data-goal-action]')].filter(b => !b.hidden).map(b => b.dataset.goalAction)
   })`);
-  const goalActionOk = goal.phase.includes('active')
+  // The phase label is translated; assert on the stable data-phase value.
+  const goalActionOk = goal.phase === 'active'
     ? goal.actions.includes('pause')
     : goal.actions.includes('resume');
-  check('goal popover shows the live goal', goal.phase.length > 0 && goal.objective.length > 5 && goalActionOk, JSON.stringify(goal));
+  check('goal popover shows the live goal', goal.phaseText.length > 0 && goal.objective.length > 5 && goalActionOk, JSON.stringify(goal));
 
   // Close by clicking outside the dock.
   await evaluate(`document.getElementById('messages').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);

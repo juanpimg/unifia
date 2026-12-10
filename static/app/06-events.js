@@ -520,6 +520,10 @@
 
   function bindEvents() {
     ui.menuBtn.addEventListener('click', openDrawer);
+    ui.drawerSettings.addEventListener('click', () => {
+      closeDrawer({ restoreFocus: false });
+      openProcesses();
+    });
     ui.drawerClose.addEventListener('click', () => closeDrawer());
     ui.drawerBackdrop.addEventListener('click', () => closeDrawer());
 
@@ -577,16 +581,6 @@
         store.search.results = [];
         renderSessionList();
       }
-    });
-
-    ui.harnessFilters.addEventListener('click', (event) => {
-      const chip = event.target.closest('.chip');
-      if (!chip) return;
-      const harness = chip.dataset.harness;
-      if (!harness || harness === store.filters.harness) return;
-      store.filters.harness = harness;
-      renderFilterChips();
-      loadSessions();
     });
 
     ui.sessionList.addEventListener('click', (event) => {

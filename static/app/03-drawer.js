@@ -155,18 +155,9 @@
   }
 
   function renderDrawer() {
-    renderFilterChips();
     ui.refreshSessions.disabled = store.sessionsLoading;
     ui.refreshSessions.classList.toggle('is-loading', store.sessionsLoading);
     renderSessionList();
-  }
-
-  function renderFilterChips() {
-    for (const chip of ui.harnessFilters.querySelectorAll('.chip')) {
-      const active = chip.dataset.harness === store.filters.harness;
-      chip.classList.toggle('is-active', active);
-      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
   }
 
   const RECENTS_KEY = 'unifia.recents';
@@ -532,18 +523,21 @@
     });
     if (active) item.setAttribute('aria-current', 'true');
 
+    // One big row like OpenCode's session sheet: a letter avatar, the
+    // title, and a single muted line of context.
+    const initial = (session.title || '').trim().charAt(0).toUpperCase() || '?';
+    const avatar = h('span', { class: 'session-item__avatar', 'aria-hidden': 'true' }, initial);
     const title = h('span', { class: 'session-item__title' }, session.title || UNTITLED);
     title.dataset.role = 'title';
+    const meta = h('span', { class: 'session-item__meta' });
     const time = h('span', { class: 'session-item__time' }, formatRelative(session.updatedAt));
     time.dataset.role = 'time';
     time.title = formatFullDate(session.updatedAt);
-
-    const meta = h('span', { class: 'session-item__meta' });
-    const harnessClass = HARNESSES.includes(session.harness) ? session.harness : 'other';
-    meta.append(
-      h('span', { class: `badge badge--sm badge--${harnessClass}` }, HARNESS_LABEL[session.harness] || session.harness || 'session'),
-      h('span', { class: 'badge badge--sm badge--server' }, serverLabel(session.server))
-    );
+    meta.append(time);
+    meta.append(h('span', null, HARNESS_LABEL[session.harness] || session.harness || 'session'));
+    if ((session.server || 'local') !== 'local') {
+      meta.append(h('span', { class: 'session-item__server' }, session.server));
+    }
     const running = h(
       'span',
       { class: 'session-item__running' },
@@ -554,7 +548,7 @@
     running.hidden = !session.running;
     meta.append(running);
 
-    item.append(h('span', { class: 'session-item__top' }, title, time), meta);
+    item.append(avatar, h('span', { class: 'session-item__body' }, title, meta));
     return item;
   }
 

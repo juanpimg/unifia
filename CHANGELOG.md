@@ -52,6 +52,10 @@ All notable changes to Unifia are documented here. The format follows
   exit status instead of a bare error.
 
 ### Changed
+- The session drawer is calmer: OpenCode-style rows (letter avatar, one-line
+  title, a muted context line), no harness filter chips, the new-session action
+  moved to the footer next to Settings, and language/theme moved into the
+  processes sheet.
 - The dsh scan index is persisted to `$XDG_STATE_HOME/unifia/dsh-index.json`
   (at most once a minute) and reloaded at startup: the first session listing
   after a restart drops from 820 to 229 ms. Full-text search fetches the newest

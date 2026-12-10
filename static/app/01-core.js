@@ -298,7 +298,7 @@
     ui.searchInput = document.getElementById('session-search');
     ui.searchMessagesBtn = document.getElementById('search-messages');
     ui.refreshSessions = document.getElementById('refresh-sessions');
-    ui.harnessFilters = document.getElementById('harness-filters');
+    ui.drawerSettings = document.getElementById('drawer-settings');
     ui.sessionList = document.getElementById('session-list');
     ui.drawerViews = document.querySelector('.drawer__views');
     ui.recentsEdit = document.getElementById('recents-edit');
