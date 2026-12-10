@@ -20,6 +20,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
@@ -400,6 +401,9 @@ pub struct DshRunner {
     home: PathBuf,
     jobs: Mutex<HashMap<String, RunningJob>>,
     running: Mutex<HashSet<String>>,
+    /// The dsh web host, when one is reachable (used to release its locks).
+    web: Mutex<Option<Arc<crate::dsh_web::DshWebClient>>>,
+    released_web: AtomicBool,
 }
 
 impl DshRunner {
@@ -408,6 +412,55 @@ impl DshRunner {
             home,
             jobs: Mutex::new(HashMap::new()),
             running: Mutex::new(HashSet::new()),
+            web: Mutex::new(None),
+            released_web: AtomicBool::new(false),
+        }
+    }
+
+    pub fn set_dsh_web(&self, web: Arc<crate::dsh_web::DshWebClient>) {
+        *self.web.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(web);
+    }
+
+    /// dsh web keeps a write handle on the sessions it watches, so headless
+    /// runs fail with "already owned by an active write handle". When it is
+    /// idle, stop it once so Unifia can use every session without the user
+    /// having to close the other UI.
+    async fn release_idle_dsh_web(&self) {
+        if self.released_web.load(Ordering::SeqCst) {
+            return;
+        }
+        let web = self
+            .web
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone();
+        let Some(web) = web else { return };
+        // Only touch it when it is idle: an active turn must not be killed.
+        match web.running_session_ids().await {
+            Ok(ids) if ids.is_empty() => {}
+            Ok(ids) => {
+                tracing::info!(
+                    running = ids.len(),
+                    "keeping dsh web: it has active sessions"
+                );
+                return;
+            }
+            Err(err) => {
+                tracing::info!("keeping dsh web: {err:#}");
+                return;
+            }
+        }
+        for process in crate::harnesses::list() {
+            if process.kind != "dsh-ui" || process.protected {
+                continue;
+            }
+            match crate::harnesses::stop(process.pid) {
+                Ok(_) => {
+                    tracing::info!("stopped idle dsh web to release its session locks");
+                    self.released_web.store(true, Ordering::SeqCst);
+                }
+                Err(err) => tracing::warn!("could not stop dsh web: {err:#}"),
+            }
         }
     }
 
@@ -483,6 +536,9 @@ impl DshRunner {
         text: String,
         model: Option<Value>,
     ) -> Result<()> {
+        if session_id.is_some() {
+            self.release_idle_dsh_web().await;
+        }
         // dsh has no --model flag: the model comes from the patch, written
         // per run so a UI selection applies to the next prompt.
         let patch_path =

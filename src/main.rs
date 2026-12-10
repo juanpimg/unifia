@@ -112,6 +112,9 @@ async fn main() -> anyhow::Result<()> {
             None,
         )
     };
+    if let Some(web) = &dsh_web {
+        runner.set_dsh_web(web.clone());
+    }
     match &dsh_web {
         Some(web) if dsh_host_child.is_none() => {
             tracing::info!("dsh web found at {} (goals are manageable)", web.base())
