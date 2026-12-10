@@ -44,6 +44,13 @@ All notable changes to Unifia are documented here. The format follows
 - AUR `PKGBUILD`, a Debian package builder (`packaging/deb/build.sh`) and a
   Nix flake; release notes are now extracted from this changelog.
 
+### Fixed
+- dsh prompts started from the hub failed with MISSING_CREDENTIAL because the
+  provider keys (OPENCODE_API_KEY, DEEPSEEK_API_KEY…) were only read once at
+  startup. They are now read from dsh's own credentials store on every run and
+  passed to the child, and a dsh run that exits without a message reports its
+  exit status instead of a bare error.
+
 ### Changed
 - The dsh scan index is persisted to `$XDG_STATE_HOME/unifia/dsh-index.json`
   (at most once a minute) and reloaded at startup: the first session listing

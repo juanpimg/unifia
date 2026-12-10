@@ -369,7 +369,6 @@ impl DshReader {
 pub struct DshRunner {
     home: PathBuf,
     patch_path: PathBuf,
-    api_key: Option<String>,
     jobs: Mutex<HashMap<String, RunningJob>>,
     running: Mutex<HashSet<String>>,
 }
@@ -378,11 +377,9 @@ impl DshRunner {
     pub fn new(home: PathBuf) -> Self {
         let patch_path = std::env::temp_dir().join("unifia-dsh-model-patch.yml");
         let _ = std::fs::write(&patch_path, MODEL_PATCH);
-        let api_key = credential("OPENCODE_API_KEY");
         Self {
             home,
             patch_path,
-            api_key,
             jobs: Mutex::new(HashMap::new()),
             running: Mutex::new(HashSet::new()),
         }
@@ -473,8 +470,13 @@ impl DshRunner {
         if let Some(sid) = &session_id {
             cmd.arg("--session-id").arg(sid);
         }
-        if let Some(key) = &self.api_key {
-            cmd.env("OPENCODE_API_KEY", key);
+        // Provider credentials live in dsh's own store (written by its web
+        // Models page). Hand them to the child on every run so a new key or
+        // model never needs a hub restart; the environment wins if set.
+        for (name, value) in stored_credentials() {
+            if std::env::var_os(&name).is_none() {
+                cmd.env(name, value);
+            }
         }
         let mut child = cmd.spawn().context("spawning `dsh headless`")?;
         let stdout = child
@@ -648,6 +650,13 @@ impl DshRunner {
         }
         let exit = child.lock().await.wait().await.ok();
         let failed = final_error.is_some() || exit.as_ref().map(|s| !s.success()).unwrap_or(false);
+        if final_error.is_none() && failed {
+            // Never leave the UI with a bare "error": say how dsh ended.
+            final_error = Some(match &exit {
+                Some(status) => format!("dsh exited with {status}"),
+                None => "dsh exited unexpectedly".to_string(),
+            });
+        }
         if let Some(text) = final_text.as_deref().filter(|t| !t.is_empty()) {
             bus.publish(HubEvent::MessageCompleted {
                 harness: "dsh".to_string(),
@@ -703,22 +712,28 @@ fn dsh_binary() -> String {
     std::env::var("UNIFIA_DSH_BIN").unwrap_or_else(|_| "dsh".to_string())
 }
 
-/// Read a credential stored in dsh's own credential file (or the environment).
-fn credential(name: &str) -> Option<String> {
-    if let Ok(value) = std::env::var(name)
-        && !value.is_empty()
-    {
-        return Some(value);
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let raw = std::fs::read(home.join(".dsh/.credentials.yaml")).ok()?;
-    let parsed: serde_yaml::Value = serde_yaml::from_slice(&raw).ok()?;
+/// Every credential reference dsh has stored (`refs` in .credentials.yaml).
+fn stored_credentials() -> Vec<(String, String)> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let Ok(raw) = std::fs::read(home.join(".dsh/.credentials.yaml")) else {
+        return Vec::new();
+    };
+    let Ok(parsed) = serde_yaml::from_slice::<serde_yaml::Value>(&raw) else {
+        return Vec::new();
+    };
     parsed
-        .get("refs")?
-        .get(name)?
-        .as_str()
-        .map(str::to_string)
-        .filter(|s| !s.is_empty())
+        .get("refs")
+        .and_then(|refs| refs.as_mapping())
+        .map(|refs| {
+            refs.iter()
+                .filter_map(|(name, value)| {
+                    Some((name.as_str()?.to_string(), value.as_str()?.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
