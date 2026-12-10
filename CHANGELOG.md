@@ -47,7 +47,8 @@ All notable changes to Unifia are documented here. The format follows
 ### Fixed
 - A failed run now leaves a persistent error banner in the conversation with
   the real reason (for example "Insufficient Balance") instead of a four-second
-  toast, so a harness failure is no longer silent.
+  toast, so a harness failure is no longer silent. When dsh ends without an
+  error event, its stderr is included (for example a session locked by dsh web).
 - The model can be changed on new dsh sessions: the pill no longer vanishes
   (it falls back to the stored choice or the live default), the hub keeps the
   selection and writes it into dsh's per-run model patch (dsh has no --model

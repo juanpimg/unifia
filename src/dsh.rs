@@ -531,12 +531,18 @@ impl DshRunner {
             .expect("dsh running set poisoned")
             .insert(key.clone());
 
-        // Drain stderr for diagnostics.
+        // Drain stderr, keeping the last line: dsh explains failures there
+        // (a locked session, a missing credential…) and the NDJSON stream
+        // often ends without any error event.
+        let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
         if let Some(stderr) = stderr {
+            let tail = stderr_tail.clone();
             tokio::spawn(async move {
                 let mut lines = AsyncBufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     tracing::debug!("dsh stderr: {line}");
+                    let mut slot = tail.lock().unwrap_or_else(|poison| poison.into_inner());
+                    *slot = line;
                 }
             });
         }
@@ -685,10 +691,18 @@ impl DshRunner {
         let exit = child.lock().await.wait().await.ok();
         let failed = final_error.is_some() || exit.as_ref().map(|s| !s.success()).unwrap_or(false);
         if final_error.is_none() && failed {
-            // Never leave the UI with a bare "error": say how dsh ended.
-            final_error = Some(match &exit {
-                Some(status) => format!("dsh exited with {status}"),
-                None => "dsh exited unexpectedly".to_string(),
+            // Give the stderr task a moment to flush the last line.
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            let tail = stderr_tail
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            // Never leave the UI with a bare "error": say how dsh ended and why.
+            final_error = Some(match (tail.is_empty(), &exit) {
+                (false, Some(status)) => format!("dsh exited with {status}: {tail}"),
+                (false, None) => format!("dsh exited: {tail}"),
+                (true, Some(status)) => format!("dsh exited with {status}"),
+                (true, None) => "dsh exited unexpectedly".to_string(),
             });
         }
         if let Some(text) = final_text.as_deref().filter(|t| !t.is_empty()) {
