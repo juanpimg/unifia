@@ -45,6 +45,12 @@ All notable changes to Unifia are documented here. The format follows
   Nix flake; release notes are now extracted from this changelog.
 
 ### Fixed
+- dsh drafts open again: the hub serves the draft as an empty session
+  detail (the composer was unusable because it answered "unknown dsh
+  session"), and a draft can be dropped through the delete endpoint.
+- The new-session project picker only lists projects the selected harness
+  can run in, and refreshes when the harness changes (it used to offer
+  every project, which made dsh creation fail).
 - dsh prompts started from the hub failed with MISSING_CREDENTIAL because the
   provider keys (OPENCODE_API_KEY, DEEPSEEK_API_KEY…) were only read once at
   startup. They are now read from dsh's own credentials store on every run and

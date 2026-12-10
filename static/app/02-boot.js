@@ -41,17 +41,27 @@
     return store.status[harness].available !== false;
   }
 
-  function projectEntries() {
+  /// Project entries, optionally only those a harness can run in (the hub
+  /// reports per-harness session counts; creating a session elsewhere fails).
+  function projectEntries(harness = null) {
     const map = new Map();
     for (const project of store.projects) {
       if (!project || typeof project.path !== 'string') continue;
+      if (harness && project.counts && !project.counts[harness]) continue;
       map.set(project.path, project.name || basename(project.path));
     }
+    // Never leave the picker empty: fall back to where the hub runs.
+    if (map.size === 0) {
+      const defaultProject = store.status && store.status.defaultProject;
+      if (typeof defaultProject === 'string' && defaultProject) {
+        map.set(defaultProject, basename(defaultProject));
+      }
+    }
     const defaultProject = store.status && store.status.defaultProject;
-    if (typeof defaultProject === 'string' && defaultProject && !map.has(defaultProject)) {
+    if (harness === null && typeof defaultProject === 'string' && defaultProject && !map.has(defaultProject)) {
       map.set(defaultProject, basename(defaultProject));
     }
-    if (store.active && typeof store.active.project === 'string' && store.active.project && !map.has(store.active.project)) {
+    if (harness === null && store.active && typeof store.active.project === 'string' && store.active.project && !map.has(store.active.project)) {
       map.set(store.active.project, basename(store.active.project));
     }
     return Array.from(map, ([path, name]) => ({ path, name }));
@@ -231,16 +241,28 @@
     if (!harnessAvailable(harness)) {
       harness = HARNESSES.find(harnessAvailable) || harness;
     }
-    const projects = projectEntries();
+    fillHarnessSelect(ui.newHarness, harness);
+    const projects = projectEntries(harness);
     let project = prefill.project || source.project || '';
     if (!projects.some((entry) => entry.path === project)) {
-      project = (store.status && store.status.defaultProject) || (projects[0] && projects[0].path) || '';
+      project = (projects[0] && projects[0].path) || '';
     }
-    fillHarnessSelect(ui.newHarness, harness);
     fillProjectSelect(ui.newProject, projects, project);
     ui.newTitle.value = prefill.title || '';
     ui.newSessionError.hidden = true;
     ui.newSessionError.textContent = '';
+    updateNewSessionCreateState();
+  }
+
+  /// Refill the project picker for the harness selected in the dialog.
+  function refreshNewSessionProjects() {
+    const harness = ui.newHarness.value;
+    const projects = projectEntries(harness);
+    const current = ui.newProject.value;
+    const project = projects.some((entry) => entry.path === current)
+      ? current
+      : (projects[0] && projects[0].path) || '';
+    fillProjectSelect(ui.newProject, projects, project);
     updateNewSessionCreateState();
   }
 

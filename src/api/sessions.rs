@@ -116,6 +116,16 @@ pub(super) async fn delete_session(
     Path((harness, id)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
     if Harness::parse(&harness) != Some(Harness::Opencode) {
+        // A dsh draft lives only in the hub: dropping it touches no log.
+        let dropped = state
+            .drafts
+            .lock()
+            .expect("drafts poisoned")
+            .remove(&id)
+            .is_some();
+        if dropped {
+            return Ok(StatusCode::NO_CONTENT);
+        }
         return Err(AppError::bad_request(
             "deleting is only supported for OpenCode sessions",
         ));
@@ -442,7 +452,25 @@ pub(super) async fn session_detail(
                 .unwrap_or(0);
             match state.dsh.detail(&id, query.limit, before).await? {
                 Some(detail) => Ok(Json(json!(detail))),
-                None => Err(AppError::not_found(format!("unknown dsh session '{id}'"))),
+                None => {
+                    // A draft has no log yet: it is the empty composer for a
+                    // session that will be created by the first prompt.
+                    let draft = state
+                        .drafts
+                        .lock()
+                        .expect("drafts poisoned")
+                        .get(&id)
+                        .cloned();
+                    match draft {
+                        Some(session) => Ok(Json(json!({
+                            "session": session,
+                            "messages": [],
+                            "todos": [],
+                            "has_more": false,
+                        }))),
+                        None => Err(AppError::not_found(format!("unknown dsh session '{id}'"))),
+                    }
+                }
             }
         }
     }

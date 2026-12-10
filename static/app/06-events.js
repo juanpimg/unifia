@@ -847,7 +847,7 @@
     ui.newSessionForm.addEventListener('submit', submitNewSession);
     ui.newSessionClose.addEventListener('click', closeNewSessionDialog);
     ui.newSessionCancel.addEventListener('click', closeNewSessionDialog);
-    ui.newHarness.addEventListener('change', updateNewSessionCreateState);
+    ui.newHarness.addEventListener('change', refreshNewSessionProjects);
     ui.newProject.addEventListener('change', updateNewSessionCreateState);
     ui.newSessionDialog.addEventListener('cancel', (event) => {
       if (store.creatingNew) event.preventDefault();
