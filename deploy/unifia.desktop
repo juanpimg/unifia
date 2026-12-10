@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Unifia
-Comment=Unified local web hub for OpenCode and dsh sessions
-Exec=unifia open
+Comment=Tray icon for the Unifia hub (open the web UI from there)
+Exec=systemctl --user start unifia-tray
 Icon=unifia
 Terminal=false
 Categories=Development;

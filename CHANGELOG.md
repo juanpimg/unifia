@@ -8,8 +8,9 @@ All notable changes to Unifia are documented here. The format follows
 
 ### Added
 - `unifia open` opens the hub in the browser and `deploy/unifia.desktop` puts
-  Unifia in the application launcher; the tray's Stop hub now stops the hub and
-  the icon together.
+  Unifia in the application launcher (it starts the tray icon, from where the
+  web UI is opened); the tray's Stop hub now stops the hub and the icon
+  together.
 - Unifia releases dsh web's session locks: before continuing a dsh session it
   stops dsh web once (only when it is idle, never during an active turn), so
   every dsh session can be used from Unifia without closing the other UI. The

@@ -135,8 +135,8 @@ systemctl --user enable --now unifia-tray
 If the hub port cannot be detected from the running process, pass it with
 `unifia tray --url http://127.0.0.1:3000` or set `UNIFIA_PORT` in the unit.
 
-`deploy/unifia.desktop` puts Unifia in the application launcher (it runs
-`unifia open`, which opens the hub in your browser):
+`deploy/unifia.desktop` puts Unifia in the application launcher: it starts the
+tray icon, and from there you open the web UI (or run `unifia open` yourself):
 
 ```sh
 cp deploy/unifia.desktop ~/.local/share/applications/
