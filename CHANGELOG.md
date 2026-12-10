@@ -9,7 +9,9 @@ All notable changes to Unifia are documented here. The format follows
 ### Added
 - Unifia releases dsh web's session locks: before continuing a dsh session it
   stops dsh web once (only when it is idle, never during an active turn), so
-  every dsh session can be used from Unifia without closing the other UI.
+  every dsh session can be used from Unifia without closing the other UI. The
+  last dsh model catalog is cached on disk, so the model picker keeps working
+  while dsh web is stopped.
 - Multi-machine support: a master hub can register other Unifia nodes
   (`unifia join`), proxy their API (including SSE) and merge every machine's
   sessions into one labelled list, with a Machines panel to add or remove

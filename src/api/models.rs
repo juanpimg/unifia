@@ -154,6 +154,33 @@ pub(super) struct ModelBody {
     effort: Option<String>,
 }
 
+/// Where the last dsh model catalog is kept between dsh web restarts.
+fn dsh_catalog_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/state"))
+        })?;
+    Some(base.join("unifia/dsh-models.json"))
+}
+
+fn save_dsh_catalog(value: &Value) {
+    let Some(path) = dsh_catalog_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_vec(value) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+fn load_dsh_catalog() -> Option<Value> {
+    let bytes = std::fs::read(dsh_catalog_path()?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 fn selection(provider: &Value, model: &Value) -> Option<ModelSelection> {
     let provider = provider.as_str()?;
     let id = model.as_str()?;
@@ -272,38 +299,54 @@ pub(super) async fn list_models(
         live: false,
         detail: None,
     };
-    match &state.dsh_web {
+    // The catalog comes from dsh web, which the hub may stop to release its
+    // session locks: keep the last known one on disk and serve it then.
+    let (value, live) = match &state.dsh_web {
         Some(web) => match web.model_catalog().await {
             Ok(value) => {
-                catalog.live = true;
-                catalog.default =
-                    selection(&value["default"]["provider"], &value["default"]["model"]);
-                for group in value["groups"].as_array().into_iter().flatten() {
-                    let provider = group["id"].as_str().unwrap_or_default().to_string();
-                    let provider_name = group["name"].as_str().map(str::to_string);
-                    for model in group["models"].as_array().into_iter().flatten() {
-                        catalog.models.push(ModelOption {
-                            context_limit: None,
-                            id: model["id"].as_str().unwrap_or_default().to_string(),
-                            provider: provider.clone(),
-                            name: model["name"].as_str().unwrap_or_default().to_string(),
-                            provider_name: provider_name.clone(),
-                            efforts: model["reasoning"]["efforts"]
-                                .as_array()
-                                .map(|efforts| {
-                                    efforts
-                                        .iter()
-                                        .filter_map(|e| e["id"].as_str().map(str::to_string))
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
-                        });
-                    }
+                save_dsh_catalog(&value);
+                (Some(value), true)
+            }
+            Err(err) => {
+                catalog.detail = Some(format!("{err:#}"));
+                (load_dsh_catalog(), false)
+            }
+        },
+        None => (load_dsh_catalog(), false),
+    };
+    match value {
+        Some(value) => {
+            catalog.live = live;
+            catalog.default = selection(&value["default"]["provider"], &value["default"]["model"]);
+            for group in value["groups"].as_array().into_iter().flatten() {
+                let provider = group["id"].as_str().unwrap_or_default().to_string();
+                let provider_name = group["name"].as_str().map(str::to_string);
+                for model in group["models"].as_array().into_iter().flatten() {
+                    catalog.models.push(ModelOption {
+                        context_limit: None,
+                        id: model["id"].as_str().unwrap_or_default().to_string(),
+                        provider: provider.clone(),
+                        name: model["name"].as_str().unwrap_or_default().to_string(),
+                        provider_name: provider_name.clone(),
+                        efforts: model["reasoning"]["efforts"]
+                            .as_array()
+                            .map(|efforts| {
+                                efforts
+                                    .iter()
+                                    .filter_map(|e| e["id"].as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    });
                 }
             }
-            Err(err) => catalog.detail = Some(format!("{err:#}")),
-        },
-        None => catalog.detail = Some("dsh web is not running; models are read-only".to_string()),
+        }
+        None => {
+            if catalog.detail.is_none() {
+                catalog.detail =
+                    Some("dsh web is not running and no model catalog is cached".to_string());
+            }
+        }
     }
     // A new dsh session has no model in its log yet: show the stored choice
     // (or the live default) so the pill stays usable instead of disappearing.

@@ -21,8 +21,10 @@ use std::sync::{Arc, Mutex};
 pub struct DshWebClient {
     http: reqwest::Client,
     base: String,
-    /// Launch tokens, newest first.
-    tokens: Vec<String>,
+    /// Launch tokens, newest first (dsh web issues a new one on every start).
+    tokens: Mutex<Vec<String>>,
+    /// Log location, to re-discover the token after a dsh web restart.
+    home: Option<std::path::PathBuf>,
     cookie: Mutex<Option<String>>,
     /// Short-lived cache of the sessions the host reports as running.
     running_cache: Mutex<Option<(std::time::Instant, std::collections::HashSet<String>)>>,
@@ -39,7 +41,8 @@ impl DshWebClient {
         Some(Self {
             http,
             base: base.trim_end_matches('/').to_string(),
-            tokens: vec![token.to_string()],
+            tokens: Mutex::new(vec![token.to_string()]),
+            home: None,
             cookie: Mutex::new(None),
             running_cache: Mutex::new(None),
         })
@@ -61,20 +64,9 @@ impl DshWebClient {
                 url.trim_end_matches('/').to_string()
             }
             _ => {
-                let log = std::fs::read_to_string(home.join("dsh-web.log")).ok()?;
-                let mut launches: Vec<(String, String)> = Vec::new();
-                for line in log.lines() {
-                    if let Some((url, token)) = find_launch(line) {
-                        launches.push((url, token));
-                    }
-                }
-                let (last_base, _) = launches.last()?.clone();
-                for (url, token) in launches.iter().rev() {
-                    if *url == last_base && !tokens.contains(token) {
-                        tokens.push(token.clone());
-                    }
-                }
-                last_base
+                let (base, discovered) = Self::launch_tokens(home)?;
+                tokens = discovered;
+                base
             }
         };
         base = base.trim_end_matches('/').to_string();
@@ -84,7 +76,8 @@ impl DshWebClient {
         Some(Self {
             http,
             base,
-            tokens,
+            tokens: Mutex::new(tokens),
+            home: Some(home.to_path_buf()),
             cookie: Mutex::new(None),
             running_cache: Mutex::new(None),
         })
@@ -254,33 +247,70 @@ impl DshWebClient {
         Err(anyhow!("dsh web authentication failed"))
     }
 
+    /// Newest launch URL and its tokens, read from the dsh web log.
+    fn launch_tokens(home: &Path) -> Option<(String, Vec<String>)> {
+        let log = std::fs::read_to_string(home.join("dsh-web.log")).ok()?;
+        let mut launches: Vec<(String, String)> = Vec::new();
+        for line in log.lines() {
+            if let Some((url, token)) = find_launch(line) {
+                launches.push((url, token));
+            }
+        }
+        let (last_base, _) = launches.last()?.clone();
+        let mut tokens: Vec<String> = Vec::new();
+        for (url, token) in launches.iter().rev() {
+            if *url == last_base && !tokens.contains(token) {
+                tokens.push(token.clone());
+            }
+        }
+        Some((last_base.trim_end_matches('/').to_string(), tokens))
+    }
+
     /// Operator cookie, exchanged from the launch token once.
     async fn cookie(&self) -> Result<String> {
         if let Some(cookie) = self.cookie.lock().expect("cookie poisoned").clone() {
             return Ok(cookie);
         }
-        for token in &self.tokens {
-            let response = self
-                .http
-                .get(format!("{}/connect", self.base))
-                .query(&[("token", token.as_str()), ("interactions", "none")])
-                .send()
-                .await
-                .context("connecting to dsh web")?;
-            if !response.status().is_redirection() {
-                continue;
-            }
-            for header in response.headers().get_all(SET_COOKIE).iter() {
-                if let Some(cookie) = header
-                    .to_str()
-                    .ok()
-                    .and_then(|text| text.split(';').next())
-                    .filter(|pair| pair.starts_with("dsh-auth-"))
-                {
-                    let cookie = cookie.to_string();
-                    *self.cookie.lock().expect("cookie poisoned") = Some(cookie.clone());
-                    return Ok(cookie);
+        for attempt in 0..2 {
+            let tokens = self
+                .tokens
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            for token in tokens {
+                let response = self
+                    .http
+                    .get(format!("{}/connect", self.base))
+                    .query(&[("token", token.as_str()), ("interactions", "none")])
+                    .send()
+                    .await
+                    .context("connecting to dsh web")?;
+                if !response.status().is_redirection() {
+                    continue;
                 }
+                for header in response.headers().get_all(SET_COOKIE).iter() {
+                    if let Some(cookie) = header
+                        .to_str()
+                        .ok()
+                        .and_then(|text| text.split(';').next())
+                        .filter(|pair| pair.starts_with("dsh-auth-"))
+                    {
+                        let cookie = cookie.to_string();
+                        *self.cookie.lock().expect("cookie poisoned") = Some(cookie.clone());
+                        return Ok(cookie);
+                    }
+                }
+            }
+            if attempt == 0 {
+                // dsh web may have restarted with a fresh launch token.
+                let Some(home) = &self.home else { break };
+                let Some((_, fresh)) = Self::launch_tokens(home) else {
+                    break;
+                };
+                *self
+                    .tokens
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner()) = fresh;
             }
         }
         bail!("could not authenticate to dsh web (no valid launch token)")
