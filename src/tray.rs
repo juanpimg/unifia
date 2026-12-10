@@ -125,7 +125,14 @@ impl ksni::Tray for UnifiaTray {
             item("Machines…", |tray| tray.open("/#machines")),
             MenuItem::Separator,
             item("Restart hub", |_| systemctl("restart")),
-            item("Stop hub", |_| systemctl("stop")),
+            item("Stop hub", |_| {
+                // Stop the hub and this icon: the user wants Unifia gone,
+                // not a stray tray process.
+                let _ = Command::new("systemctl")
+                    .args(["--user", "stop", "unifia"])
+                    .status();
+                std::process::exit(0);
+            }),
             MenuItem::Separator,
             item("Quit tray icon", |_| std::process::exit(0)),
         ]

@@ -27,13 +27,14 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("qr") => return qr::run(&args[1..]),
+        Some("open") => return open_command(&args[1..]),
         Some("join") => return join_command(&args[1..]).await,
         Some("tray") => return tray::run(&args[1..]).await,
         Some("token") => return token_command(&args[1..]),
         Some("help") | Some("-h") | Some("--help") => {
             println!(
                 "unifia {}\n\n\
-                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia tray         icono de bandeja del escritorio para controlar el hub\n  unifia token        imprime el token de acceso (--rotate lo cambia)\n  unifia help         esta ayuda\n\n\
+                 Uso:\n  unifia              arranca el hub web\n  unifia qr           QR de terminal para abrir el hub en el móvil\n  unifia open         abre el hub en el navegador (--print solo muestra la URL)\n  unifia join <master> --token <token>  une este equipo a un hub maestro\n  unifia tray         icono de bandeja del escritorio para controlar el hub\n  unifia token        imprime el token de acceso (--rotate lo cambia)\n  unifia help         esta ayuda\n\n\
                  El hub escucha en 0.0.0.0:8080 por defecto (UNIFIA_HOST / UNIFIA_PORT).",
                 env!("CARGO_PKG_VERSION")
             );
@@ -225,10 +226,58 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
+    // Long-lived SSE streams never finish on their own, so a graceful
+    // shutdown would wait until systemd kills the process. Give in-flight
+    // work a few seconds, then leave cleanly.
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        std::process::exit(0);
+    });
 }
 
 /// `unifia join <master-url> --token <master-token> [--name N] [--url URL]`:
 /// register this hub as a node of another one.
+/// Open this hub in the browser (`unifia open [--print]`).
+fn open_command(args: &[String]) -> anyhow::Result<()> {
+    let mut print_only = false;
+    for arg in args {
+        match arg.as_str() {
+            "--print" => print_only = true,
+            "-h" | "--help" => {
+                println!(
+                    "unifia open [--print]\n\n\
+                     Opens this hub in the browser. --print only prints the URL."
+                );
+                return Ok(());
+            }
+            other => anyhow::bail!("unknown option '{other}' (try: unifia open --help)"),
+        }
+    }
+    let port = crate::qr::detect_port()
+        .or_else(|| {
+            std::env::var("UNIFIA_PORT")
+                .ok()
+                .and_then(|port| port.parse().ok())
+        })
+        .unwrap_or(8080);
+    let mut url = format!("http://127.0.0.1:{port}");
+    if let Some(token) = crate::config::public_token() {
+        url = format!("{url}/?token={token}");
+    }
+    if print_only {
+        println!("{url}");
+        return Ok(());
+    }
+    let status = std::process::Command::new("xdg-open")
+        .arg(&url)
+        .status()
+        .context("running xdg-open")?;
+    if !status.success() {
+        anyhow::bail!("xdg-open failed; open {url} manually");
+    }
+    Ok(())
+}
+
 fn token_command(args: &[String]) -> anyhow::Result<()> {
     let mut rotate = false;
     for arg in args {

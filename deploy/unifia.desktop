@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Unifia
+Comment=Unified local web hub for OpenCode and dsh sessions
+Exec=unifia open
+Icon=unifia
+Terminal=false
+Categories=Development;
+Keywords=opencode;dsh;agent;session;hub;
+StartupNotify=false
