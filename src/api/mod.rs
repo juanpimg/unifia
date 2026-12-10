@@ -48,6 +48,8 @@ pub struct AppState {
     pub nodes: Arc<crate::nodes::Nodes>,
     pub bus: Arc<EventBus>,
     pub drafts: Mutex<HashMap<String, SessionSummary>>,
+    /// Model chosen in the UI for dsh sessions/drafts that have no log yet.
+    pub dsh_models: Mutex<HashMap<String, Value>>,
     pub dsh_version: Option<String>,
     pub auth_limiter: AuthLimiter,
     pub terminals: Arc<crate::terminal::Terminals>,

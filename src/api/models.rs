@@ -305,6 +305,28 @@ pub(super) async fn list_models(
         },
         None => catalog.detail = Some("dsh web is not running; models are read-only".to_string()),
     }
+    // A new dsh session has no model in its log yet: show the stored choice
+    // (or the live default) so the pill stays usable instead of disappearing.
+    if catalog.current.is_none() {
+        let chosen = state
+            .dsh_models
+            .lock()
+            .expect("dsh models poisoned")
+            .get(&id)
+            .cloned();
+        catalog.current = chosen
+            .and_then(|m| {
+                Some(ModelSelection {
+                    id: m["model"].as_str()?.to_string(),
+                    provider: m["provider"].as_str()?.to_string(),
+                    name: None,
+                    effort: m["reasoningEffort"].as_str().map(str::to_string),
+                    efforts: Vec::new(),
+                    context_limit: None,
+                })
+            })
+            .or_else(|| catalog.default.clone());
+    }
     // Resolve display name and efforts of the current model from the catalog.
     if let Some(current) = catalog.current.as_mut()
         && let Some(option) = catalog
@@ -339,11 +361,27 @@ pub(super) async fn switch_model(
         client.set_model(&id, model).await?;
         return Ok(Json(json!({ "ok": true })));
     }
-    let web = state
-        .dsh_web
-        .as_ref()
-        .ok_or_else(|| AppError::unavailable("dsh web is not running; cannot change the model"))?;
-    web.select_model(&id, &body.provider, &body.id, body.effort.as_deref())
-        .await?;
-    Ok(Json(json!({ "ok": true })))
+    // Remember the choice for the next headless run (dsh has no --model flag;
+    // the runner writes it into the per-run patch). Drafts only live here.
+    state
+        .dsh_models
+        .lock()
+        .expect("dsh models poisoned")
+        .insert(
+            id.clone(),
+            json!({
+                "provider": body.provider,
+                "model": body.id,
+                "reasoningEffort": body.effort,
+            }),
+        );
+    // Also tell the live dsh host when it knows the session, so its UI agrees.
+    let mut live = false;
+    if let Some(web) = state.dsh_web.as_ref() {
+        live = web
+            .select_model(&id, &body.provider, &body.id, body.effort.as_deref())
+            .await
+            .is_ok();
+    }
+    Ok(Json(json!({ "ok": true, "live": live })))
 }

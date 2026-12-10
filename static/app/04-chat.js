@@ -636,7 +636,7 @@
   // ---- Models ----
 
   async function loadModels() {
-    if (!store.active || String(store.active.id).startsWith('draft-')) {
+    if (!store.active) {
       store.models = { current: null, default: null, models: [], live: false, detail: null };
       renderDock();
       return;

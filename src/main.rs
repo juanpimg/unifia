@@ -131,6 +131,7 @@ async fn main() -> anyhow::Result<()> {
         nodes,
         bus,
         drafts: Default::default(),
+        dsh_models: Default::default(),
         dsh_version,
         auth_limiter: api::AuthLimiter::new(),
         terminals: std::sync::Arc::new(terminal::Terminals::new()),

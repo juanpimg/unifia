@@ -476,6 +476,16 @@ pub(super) async fn session_detail(
     }
 }
 
+/// Model the UI selected for a dsh session (falls back to none = the patch default).
+fn dsh_model(state: &AppState, id: &str) -> Option<Value> {
+    state
+        .dsh_models
+        .lock()
+        .expect("dsh models poisoned")
+        .get(id)
+        .cloned()
+}
+
 #[derive(Deserialize)]
 pub(super) struct DetailQuery {
     limit: Option<usize>,
@@ -780,6 +790,7 @@ pub(super) async fn send_message(
                         Some(id.clone()),
                         draft.project,
                         body.text,
+                        dsh_model(&state, &id),
                     )?;
                 }
                 None => {
@@ -798,6 +809,7 @@ pub(super) async fn send_message(
                         None,
                         project,
                         body.text,
+                        dsh_model(&state, &id),
                     )?;
                 }
             }

@@ -26,7 +26,7 @@ use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex as AsyncMutex;
 
-const MODEL_PATCH: &str = r#"- id: llm-pi-ai
+const MODEL_PATCH_PROVIDER: &str = r#"- id: llm-pi-ai
   config:
     providers:
       opencode-go-responses:
@@ -47,12 +47,42 @@ const MODEL_PATCH: &str = r#"- id: llm-pi-ai
               low: low
               high: high
               max: max
-- id: agent-default-model
-  config:
-    provider: opencode-go-responses
-    model: subq-savant-1.4-free
-    reasoningEffort: max
 "#;
+
+/// The default model when the UI has not chosen one.
+const DEFAULT_MODEL: (&str, &str, &str) = ("opencode-go-responses", "subq-savant-1.4-free", "max");
+
+/// Keep a value safe to interpolate into the patch YAML.
+fn yaml_scalar(value: &str) -> String {
+    let clean: String = value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':'))
+        .collect();
+    if clean.is_empty() {
+        "default".to_string()
+    } else {
+        clean
+    }
+}
+
+/// The per-run patch: provider config plus the model the UI selected.
+fn model_patch(selection: Option<&Value>) -> String {
+    let provider = selection
+        .and_then(|s| s["provider"].as_str())
+        .map(yaml_scalar)
+        .unwrap_or_else(|| DEFAULT_MODEL.0.to_string());
+    let model = selection
+        .and_then(|s| s["model"].as_str())
+        .map(yaml_scalar)
+        .unwrap_or_else(|| DEFAULT_MODEL.1.to_string());
+    let effort = selection
+        .and_then(|s| s["reasoningEffort"].as_str())
+        .map(yaml_scalar)
+        .unwrap_or_else(|| DEFAULT_MODEL.2.to_string());
+    format!(
+        "{MODEL_PATCH_PROVIDER}- id: agent-default-model\n  config:\n    provider: {provider}\n    model: {model}\n    reasoningEffort: {effort}\n"
+    )
+}
 
 /// Path of the persisted scan cache (`$XDG_STATE_HOME/unifia/dsh-index.json`).
 fn cache_path() -> Option<PathBuf> {
@@ -368,18 +398,14 @@ impl DshReader {
 /// on the hub event bus.
 pub struct DshRunner {
     home: PathBuf,
-    patch_path: PathBuf,
     jobs: Mutex<HashMap<String, RunningJob>>,
     running: Mutex<HashSet<String>>,
 }
 
 impl DshRunner {
     pub fn new(home: PathBuf) -> Self {
-        let patch_path = std::env::temp_dir().join("unifia-dsh-model-patch.yml");
-        let _ = std::fs::write(&patch_path, MODEL_PATCH);
         Self {
             home,
-            patch_path,
             jobs: Mutex::new(HashMap::new()),
             running: Mutex::new(HashSet::new()),
         }
@@ -409,6 +435,7 @@ impl DshRunner {
         draft_id: Option<String>,
         project: String,
         text: String,
+        model: Option<Value>,
     ) -> Result<()> {
         let key = session_id
             .clone()
@@ -428,7 +455,7 @@ impl DshRunner {
         tokio::spawn(async move {
             let result = runner
                 .clone()
-                .run(bus.clone(), session_id, draft_id, project, text)
+                .run(bus.clone(), session_id, draft_id, project, text, model)
                 .await;
             if let Err(err) = result {
                 runner
@@ -454,11 +481,18 @@ impl DshRunner {
         draft_id: Option<String>,
         project: String,
         text: String,
+        model: Option<Value>,
     ) -> Result<()> {
+        // dsh has no --model flag: the model comes from the patch, written
+        // per run so a UI selection applies to the next prompt.
+        let patch_path =
+            std::env::temp_dir().join(format!("unifia-dsh-model-{}.yml", uuid::Uuid::new_v4()));
+        std::fs::write(&patch_path, model_patch(model.as_ref()))
+            .context("writing the dsh model patch")?;
         let mut cmd = Command::new(dsh_binary());
         cmd.arg("headless")
             .arg("--patch")
-            .arg(&self.patch_path)
+            .arg(&patch_path)
             .arg("--json")
             .arg(&text)
             .current_dir(&project)
@@ -683,6 +717,7 @@ impl DshRunner {
             .lock()
             .expect("dsh running set poisoned")
             .remove(&key);
+        let _ = std::fs::remove_file(&patch_path);
         if let Some(sid) = real_session {
             bus.publish(HubEvent::SessionUpdated {
                 harness: "dsh".to_string(),

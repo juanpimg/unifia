@@ -45,6 +45,10 @@ All notable changes to Unifia are documented here. The format follows
   Nix flake; release notes are now extracted from this changelog.
 
 ### Fixed
+- The model can be changed on new dsh sessions: the pill no longer vanishes
+  (it falls back to the stored choice or the live default), the hub keeps the
+  selection and writes it into dsh's per-run model patch (dsh has no --model
+  flag), and dsh web is updated too when it knows the session.
 - dsh drafts open again: the hub serves the draft as an empty session
   detail (the composer was unusable because it answered "unknown dsh
   session"), and a draft can be dropped through the delete endpoint.
