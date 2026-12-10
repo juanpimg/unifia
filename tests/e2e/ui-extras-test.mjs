@@ -76,7 +76,7 @@ try {
   // looking for a specific session.
   for (let i = 0; i < 12; i += 1) {
     const more = await evaluate(`(() => {
-      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent.startsWith('Show all'));
+      const toggle = document.querySelector('.session-more[aria-expanded="false"]');
       if (!toggle) return false;
       toggle.click();
       return true;
@@ -203,7 +203,7 @@ try {
   // looking for a specific session.
   for (let i = 0; i < 12; i += 1) {
     const more = await evaluate(`(() => {
-      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent.startsWith('Show all'));
+      const toggle = document.querySelector('.session-more[aria-expanded="false"]');
       if (!toggle) return false;
       toggle.click();
       return true;
@@ -214,7 +214,7 @@ try {
   // Start from the collapsed default state.
   for (let i = 0; i < 12; i += 1) {
     const less = await evaluate(`(() => {
-      const toggle = [...document.querySelectorAll('.session-more')].find((b) => b.textContent === 'Show less');
+      const toggle = document.querySelector('.session-more[aria-expanded="true"]');
       if (!toggle) return false;
       toggle.click();
       return true;
@@ -251,7 +251,8 @@ try {
         shown: group.querySelectorAll('.session-item').length,
         total: Number(group.querySelector('.session-group__count').textContent),
         running: group.querySelectorAll('.session-item__running').length,
-        label: group.querySelector('.session-more')?.textContent || ''
+        label: group.querySelector('.session-more')?.textContent || '',
+        expanded: group.querySelector('.session-more')?.getAttribute('aria-expanded')
       };
     })()`);
     const before = await readGroup();
@@ -259,14 +260,14 @@ try {
     await sleep(300);
     const after = await readGroup();
     check('the project toggle expands to every session',
-      after && after.shown === after.total && after.label === 'Show less' && before.label.startsWith('Show all'),
+      after && after.shown === after.total && after.expanded === 'true' && before.expanded === 'false',
       JSON.stringify({ path, before, after }));
     await evaluate(`${groupExpr}.querySelector('.session-more').click()`);
     await sleep(300);
     const collapsed = await readGroup();
     const expected = collapsed && (collapsed.running > 0 ? collapsed.running : Math.min(3, collapsed.total));
     check('the toggle collapses again',
-      collapsed && collapsed.shown === expected && collapsed.label.startsWith('Show all'),
+      collapsed && collapsed.shown === expected && collapsed.expanded === 'false',
       JSON.stringify(collapsed));
   }
 

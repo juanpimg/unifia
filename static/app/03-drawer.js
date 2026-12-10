@@ -493,6 +493,7 @@
             {
               class: 'session-more',
               type: 'button',
+              'aria-expanded': String(expanded),
               dataset: { action: 'toggle-project', project: group.path },
             },
             expanded
