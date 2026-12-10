@@ -52,6 +52,9 @@ All notable changes to Unifia are documented here. The format follows
   exit status instead of a bare error.
 
 ### Changed
+- Finished the i18n sweep of dynamic UI text: empty states, status pills,
+  reasoning runs, project show all/less, session context lines, code copy
+  feedback, subagent counts and the load-earlier button.
 - The session drawer is calmer: OpenCode-style rows (letter avatar, one-line
   title, a muted context line), no harness filter chips, the new-session action
   moved to the footer next to Settings, and language/theme moved into the

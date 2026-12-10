@@ -312,14 +312,14 @@
     const normalized = normalizeLang(language);
     const label = language || (normalized ? normalized : 'text');
     const languageEl = h('span', { class: 'code-block__lang' }, label);
-    const copy = h('button', { class: 'code-block__copy', type: 'button', 'aria-label': 'Copy code' }, 'Copy');
+    const copy = h('button', { class: 'code-block__copy', type: 'button', 'aria-label': t('code.copy') }, t('code.copy'));
     copy.addEventListener('click', async () => {
       const ok = await copyText(code);
-      copy.textContent = ok ? 'Copied' : 'Failed';
-      copy.setAttribute('aria-label', ok ? 'Code copied' : 'Copy failed');
+      copy.textContent = ok ? t('code.copied') : t('code.failed');
+      copy.setAttribute('aria-label', ok ? t('code.copied') : t('code.failed'));
       window.setTimeout(() => {
-        copy.textContent = 'Copy';
-        copy.setAttribute('aria-label', 'Copy code');
+        copy.textContent = t('code.copy');
+        copy.setAttribute('aria-label', t('code.copy'));
       }, 1600);
     });
     const head = h('div', { class: 'code-block__head' }, languageEl, copy);

@@ -65,8 +65,8 @@
     if (!store.active) {
       setEmptyState({
         title: APP_TITLE,
-        text: 'Your local hub for OpenCode and dsh sessions.',
-        actionLabel: 'New session',
+        text: t('empty.text'),
+        actionLabel: t('empty.action'),
         action: () => openNewSessionDialog(),
       });
       renderHomeRecents();
@@ -74,16 +74,16 @@
     }
     if (store.messageError) {
       setEmptyState({
-        title: 'Could not open session',
+        title: t('empty.couldNotOpen'),
         text: store.messageError,
-        actionLabel: 'Try again',
+        actionLabel: t('empty.tryAgain'),
         action: () => retryActiveSession(),
       });
       return;
     }
     if (store.messages.length === 0) {
       setEmptyState({
-        title: 'Say something to start',
+        title: t('empty.saySomething'),
         text: `${projectName(store.active.project)} · ${HARNESS_LABEL[store.active.harness] || store.active.harness}`,
         actionLabel: null,
         action: null,
@@ -458,7 +458,7 @@
 
     ui.composerHarness.disabled = Boolean(active);
     ui.composerProject.disabled = Boolean(active);
-    ui.targetLabel.textContent = active ? 'Target' : 'New';
+    ui.targetLabel.textContent = active ? t('target.label') : t('target.new');
     ui.composerProject.title = active ? active.project || '' : store.target.project || '';
 
     const empty = !ui.composerInput.value.trim() && store.attachments.length === 0;
@@ -609,7 +609,7 @@
           event.stopPropagation();
           try {
             await api(`/api/sessions/opencode/${encodeURIComponent(sub.id)}/abort`, { method: 'POST', body: {} });
-            showToast('Subagent stopped', 'info');
+            showToast(t('toast.subagentStopped'), 'info');
             loadSubagents();
           } catch (error) {
             showToast(error.message, 'error');
@@ -971,7 +971,7 @@
       await api(`${sessionEndpoint('forms')}/${encodeURIComponent(form.id)}`, { method: 'POST', body: { answer } });
       store.forms = store.forms.filter((entry) => entry.id !== form.id);
       renderForms();
-      showToast('Answer sent', 'info');
+      showToast(t('toast.answerSent'), 'info');
     } catch (error) {
       showToast(error.message, 'error');
     } finally {
@@ -1618,7 +1618,7 @@
   function renderLoadEarlier() {
     ui.loadEarlier.hidden = !(store.active && store.paging.hasMore);
     ui.loadEarlier.disabled = store.paging.loading;
-    ui.loadEarlier.textContent = store.paging.loading ? 'Loading…' : 'Load earlier messages';
+    ui.loadEarlier.textContent = store.paging.loading ? t('messages.loading') : t('messages.loadEarlier');
   }
 
   async function loadEarlier() {
@@ -1664,7 +1664,7 @@
 
   function toggleNotifications() {
     if (!notificationsSupported()) {
-      showToast('This browser does not support notifications.', 'error');
+      showToast(t('toast.notificationsUnsupported'), 'error');
       return;
     }
     if (Notification.permission === 'granted') {
@@ -1672,7 +1672,7 @@
       return;
     }
     if (Notification.permission === 'denied') {
-      showToast('Notifications are blocked for this site.', 'error');
+      showToast(t('toast.notificationsBlocked'), 'error');
       return;
     }
     Notification.requestPermission().then((permission) => setNotifications(permission === 'granted'));
@@ -1703,7 +1703,7 @@
     const copy = h('button', { class: 'message__action', type: 'button' }, 'Copy');
     copy.addEventListener('click', () => {
       const text = messageText(message);
-      if (text) copyText(text).then(() => showToast('Copied', 'info'));
+      if (text) copyText(text).then(() => showToast(t('toast.copied'), 'info'));
     });
     actions.append(copy);
     if (message.role === 'user') {
@@ -1769,7 +1769,10 @@
     ui.goalPopover.hidden = !store.dock.goal;
     ui.goalToggle.setAttribute('aria-expanded', String(store.dock.goal));
     ui.subagentsToggle.hidden = runningSubagents === 0;
-    ui.subagentsLabel.textContent = `${runningSubagents} subagent${runningSubagents === 1 ? '' : 's'}`;
+    ui.subagentsLabel.textContent = t(
+      runningSubagents === 1 ? 'dock.subagentOne' : 'dock.subagentMany',
+      { count: runningSubagents }
+    );
     ui.subagentsToggle.classList.toggle('dock-pill--running', runningSubagents > 0);
     if (runningSubagents === 0) store.dock.subagents = false;
     ui.subagentsPopover.hidden = !store.dock.subagents;
@@ -1928,7 +1931,7 @@
         const harness = ui.composerHarness.value;
         const project = ui.composerProject.value;
         if (!harness || !project) {
-          showToast('Choose a harness and project first.', 'error');
+          showToast(t('toast.chooseTarget'), 'error');
           openNewSessionDialog();
           return;
         }
@@ -1955,7 +1958,7 @@
       if (!active) return;
       const activeKey = sessionKey(active);
       if (attachments.length > 0 && active.harness !== 'opencode') {
-        showToast('Image attachments are only supported for OpenCode sessions.', 'error');
+        showToast(t('toast.imagesOpencodeOnly'), 'error');
         return;
       }
       const localMessage = {
@@ -2054,7 +2057,7 @@
         store.active.running = false;
         renderComposer();
       }
-      showToast('Response stopped.');
+      showToast(t('toast.responseStopped'));
     } catch (error) {
       showToast(error.message, 'error');
     } finally {
@@ -2273,7 +2276,7 @@
 
   function ensureReasoningRun() {
     if (store.burst.reasoning) return store.burst.reasoning;
-    const labelEl = h('span', { class: 'reasoning-run__label' }, 'Thinking');
+    const labelEl = h('span', { class: 'reasoning-run__label' }, t('status.thinking'));
     const countEl = h('span', { class: 'reasoning-run__count', hidden: true });
     const previewEl = h('span', { class: 'reasoning-run__preview' });
     const summaryEl = h('summary', { class: 'reasoning-run__summary' }, labelEl, countEl, previewEl);
@@ -2300,9 +2303,9 @@
     pillEl.className = `pill pill--${status}`;
     pillEl.replaceChildren();
     if (status === 'running') {
-      pillEl.append(h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Running');
+      pillEl.append(h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('status.running'));
     } else if (status === 'error') {
-      pillEl.append(h('span', { 'aria-hidden': 'true' }, '!'), 'Error');
+      pillEl.append(h('span', { 'aria-hidden': 'true' }, '!'), t('status.error'));
     } else {
       pillEl.append(h('span', { 'aria-hidden': 'true' }, '✓'), 'Done');
     }

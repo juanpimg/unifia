@@ -243,12 +243,12 @@
         h(
           'div',
           { class: 'recents-empty' },
-          'Nothing in recents.',
+          t('drawer.nothingRecents'),
           h('br'),
           h(
             'button',
             { class: 'btn btn--ghost btn--compact', type: 'button', dataset: { action: 'show-projects' } },
-            'Browse projects'
+            t('drawer.browseProjects')
           )
         )
       );
@@ -496,8 +496,8 @@
               dataset: { action: 'toggle-project', project: group.path },
             },
             expanded
-              ? 'Show less'
-              : `Show all ${group.sessions.length}${running.length > 0 ? ` · ${running.length} working` : ''}`
+              ? t('drawer.showLess')
+              : `${t('drawer.showAll', { count: group.sessions.length })}${running.length > 0 ? ` · ${t('drawer.working', { count: running.length })}` : ''}`
           )
         );
       }
@@ -542,7 +542,7 @@
       'span',
       { class: 'session-item__running' },
       h('span', { class: 'run-dot', 'aria-hidden': 'true' }),
-      'Running'
+      t('status.running')
     );
     running.dataset.role = 'running';
     running.hidden = !session.running;
